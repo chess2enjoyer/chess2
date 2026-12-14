@@ -1,0 +1,43 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Chess2 — Play Chess2 Online</title>
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+<div id="app">
+  <nav id="side">
+    <a class="logo" href="#home"><span class="logo-mark"></span><span>Chess<b>2</b></span></a>
+    <a class="nav" data-r="classic" href="#classic"><span class="ni" data-pc="K"></span>Play</a>
+    <a class="nav" data-r="puzzles" href="#puzzles"><span class="ni" data-pc="T"></span>Puzzles</a>
+    <a class="nav" data-r="ow" href="#ow"><span class="ni" data-pc="R"></span>Open World</a>
+    <a class="nav" data-r="three" href="#three"><span class="ni" data-pc="N"></span>1v1v1</a>
+    <a class="nav" data-r="br" href="#br"><span class="ni" data-pc="W"></span>Battle Royale</a>
+    <a class="nav" data-r="rules" href="#rules"><span class="ni" data-pc="B"></span>Learn</a>
+    <div class="side-foot">
+      <label class="nm">Name<input id="nameInput" maxlength="20" spellcheck="false"></label>
+      <div id="netStatus" class="net off">Offline</div>
+    </div>
+  </nav>
+  <main id="main"></main>
+</div>
+<div id="toast"></div>
+<script src="engine.js"></script>
+<script src="ai.js"></script>
+<script src="puzzles.js"></script>
+<script src="match.js"></script>
+<script src="br.js"></script>
+<script src="ow.js"></script>
+<script src="pieces.js"></script>
+<script src="board.js"></script>
+<script src="review.js"></script>
+<script src="core.js"></script>
+<script src="turn.js"></script>
+<script src="puzui.js"></script>
+<script src="brui.js"></script>
+<script src="owui.js"></script>
+<script src="app.js"></script>
+</body>
+</html>

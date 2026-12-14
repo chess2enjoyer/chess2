@@ -1,0 +1,325 @@
+/* Chess2 shared rules engine — works in the browser (window.C2) and in Node (require). */
+(function (root, factory) {
+  const m = factory();
+  if (typeof module === 'object' && module.exports) module.exports = m; else root.C2 = m;
+})(typeof self !== 'undefined' ? self : this, function () {
+  'use strict';
+
+  const VALUE = { P: 100, N: 300, B: 320, T: 300, W: 330, R: 500, Q: 900, K: 20000 };
+  const NAMES = { P: 'Pawn', N: 'Knight', B: 'Bishop', R: 'Rook', Q: 'Queen', K: 'King', T: 'Thane', W: 'Wyvern' };
+  const ORTH = [[1, 0], [-1, 0], [0, 1], [0, -1]];
+  const DIAG = [[1, 1], [1, -1], [-1, 1], [-1, -1]];
+  const KING8 = ORTH.concat(DIAG);
+  const KNIGHT = [[1, 2], [2, 1], [-1, 2], [-2, 1], [1, -2], [2, -1], [-1, -2], [-2, -1]];
+  const CAMEL = [[1, 3], [3, 1], [-1, 3], [-3, 1], [1, -3], [3, -1], [-1, -3], [-3, -1]];
+  const PROMOS = ['Q', 'R', 'W', 'B', 'T', 'N'];
+  const BACK = ['R', 'N', 'B', 'T', 'Q', 'K', 'W', 'B', 'N', 'R'];
+  const FILES = 'abcdefghijklmnopqrstuvwxyz';
+
+  function createState(o) {
+    const n = o.w * o.h;
+    return {
+      w: o.w, h: o.h,
+      sq: new Array(n).fill(null),
+      vd: new Array(n).fill(0),
+      players: o.players.map(p => Object.assign({ fwd: [0, 0], alive: true, score: 0 }, p)),
+      rules: Object.assign({ check: true, castling: false, omniPawn: false, doubleStep: true, kingCapture: false }, o.rules || {}),
+      turn: 0, ep: null, half: 0, ply: 0, kings: []
+    };
+  }
+
+  function on(s, x, y) { return x >= 0 && y >= 0 && x < s.w && y < s.h && !s.vd[y * s.w + x]; }
+  function inB(s, x, y) { return x >= 0 && y >= 0 && x < s.w && y < s.h; }
+
+  function computeKings(s) {
+    s.kings = [];
+    for (let i = 0; i < s.sq.length; i++) { const p = s.sq[i]; if (p && p.t === 'K') s.kings[p.o] = i; }
+    for (let o = 0; o < s.players.length; o++) if (s.kings[o] == null) s.kings[o] = -1;
+  }
+
+  function clone(s) { return JSON.parse(JSON.stringify(s)); }
+
+  // Pseudo-legal moves for the piece on square i, pushed into out.
+  function pieceMoves(s, i, out) {
+    const p = s.sq[i]; if (!p) return out;
+    const o = p.o, w = s.w, x = i % w, y = (i / w) | 0, sq = s.sq;
+    const pushLeap = (dx, dy, canMove, canCap) => {
+      const tx = x + dx, ty = y + dy; if (!on(s, tx, ty)) return;
+      const t = ty * w + tx, q = sq[t];
+      if (!q) { if (canMove) out.push({ f: i, t }); } else if (canCap && q.o !== o) out.push({ f: i, t });
+    };
+    const slide = (dirs, canMove, canCap) => {
+      for (let k = 0; k < dirs.length; k++) {
+        const dx = dirs[k][0], dy = dirs[k][1]; let tx = x + dx, ty = y + dy;
+        while (on(s, tx, ty)) {
+          const t = ty * w + tx, q = sq[t];
+          if (!q) { if (canMove) out.push({ f: i, t }); }
+          else { if (canCap && q.o !== o) out.push({ f: i, t }); break; }
+          tx += dx; ty += dy;
+        }
+      }
+    };
+    switch (p.t) {
+      case 'P': {
+        if (s.rules.omniPawn) {
+          for (const d of ORTH) pushLeap(d[0], d[1], true, false);
+          for (const d of DIAG) pushLeap(d[0], d[1], false, true);
+          break;
+        }
+        const pl = s.players[o]; const fx = pl ? pl.fwd[0] : 0, fy = pl ? pl.fwd[1] : 0;
+        if (!fx && !fy) break;
+        const pushPawn = (t, tx, ty, extra) => {
+          if (!inB(s, tx + fx, ty + fy)) { for (const pr of PROMOS) out.push(Object.assign({ f: i, t, promo: pr }, extra)); }
+          else out.push(Object.assign({ f: i, t }, extra));
+        };
+        let tx = x + fx, ty = y + fy;
+        if (on(s, tx, ty) && !sq[ty * w + tx]) {
+          pushPawn(ty * w + tx, tx, ty, null);
+          const tx2 = tx + fx, ty2 = ty + fy;
+          if (s.rules.doubleStep && !p.mv && on(s, tx2, ty2) && !sq[ty2 * w + tx2]) out.push({ f: i, t: ty2 * w + tx2, dbl: 1 });
+        }
+        const sides = fx === 0 ? [[1, 0], [-1, 0]] : [[0, 1], [0, -1]];
+        for (const sd of sides) {
+          const cx = x + fx + sd[0], cy = y + fy + sd[1]; if (!on(s, cx, cy)) continue;
+          const t = cy * w + cx, q = sq[t];
+          if (q) { if (q.o !== o) pushPawn(t, cx, cy, null); }
+          else if (s.ep && s.ep.sq === t && s.ep.o !== o && sq[s.ep.pawn]) out.push({ f: i, t, ep: s.ep.pawn });
+        }
+        break;
+      }
+      case 'N': for (const d of KNIGHT) pushLeap(d[0], d[1], true, true); break;
+      case 'W': for (const d of CAMEL) pushLeap(d[0], d[1], true, true); for (const d of ORTH) pushLeap(d[0], d[1], true, true); break;
+      case 'B': slide(DIAG, true, true); break;
+      case 'R': slide(ORTH, true, true); break;
+      case 'Q': slide(DIAG, true, true); slide(ORTH, true, true); break;
+      case 'T': slide(DIAG, true, false); for (const d of ORTH) pushLeap(d[0], d[1], false, true); break;
+      case 'K': {
+        for (const d of KING8) pushLeap(d[0], d[1], true, true);
+        if (s.rules.castling && !p.mv && !attacked(s, i, o)) {
+          for (const dir of [1, -1]) {
+            let rx = x + dir, clear = true, rook = -1;
+            while (inB(s, rx, y)) {
+              const q = sq[y * w + rx];
+              if (q) { if (q.t === 'R' && q.o === o && !q.mv) rook = y * w + rx; else clear = false; break; }
+              rx += dir;
+            }
+            if (!clear || rook < 0 || Math.abs(rx - x) < 3) continue;
+            if (attacked(s, y * w + x + dir, o) || attacked(s, y * w + x + 2 * dir, o)) continue;
+            out.push({ f: i, t: y * w + x + 2 * dir, castle: { rf: rook, rt: y * w + x + dir } });
+          }
+        }
+        break;
+      }
+    }
+    return out;
+  }
+
+  // Is square i attacked by any live opponent of owner o?
+  function attacked(s, i, o) {
+    const w = s.w, x = i % w, y = (i / w) | 0, sq = s.sq, P = s.players;
+    const en = q => q.o !== o && (!P[q.o] || P[q.o].alive);
+    for (let k = 0; k < 4; k++) {
+      const dx = ORTH[k][0], dy = ORTH[k][1]; let tx = x + dx, ty = y + dy, n = 1;
+      while (on(s, tx, ty)) {
+        const q = sq[ty * w + tx];
+        if (q) {
+          if (en(q)) { const t = q.t; if (t === 'R' || t === 'Q') return true; if (n === 1 && (t === 'K' || t === 'T' || t === 'W')) return true; }
+          break;
+        }
+        tx += dx; ty += dy; n++;
+      }
+    }
+    for (let k = 0; k < 4; k++) {
+      const dx = DIAG[k][0], dy = DIAG[k][1]; let tx = x + dx, ty = y + dy, n = 1;
+      while (on(s, tx, ty)) {
+        const q = sq[ty * w + tx];
+        if (q) {
+          if (en(q)) {
+            const t = q.t; if (t === 'B' || t === 'Q') return true;
+            if (n === 1) {
+              if (t === 'K') return true;
+              if (t === 'P') {
+                if (s.rules.omniPawn) return true;
+                const f = P[q.o] ? P[q.o].fwd : [0, 0];
+                if (-(dx * f[0] + dy * f[1]) === 1) return true;
+              }
+            }
+          }
+          break;
+        }
+        tx += dx; ty += dy; n++;
+      }
+    }
+    for (let k = 0; k < 8; k++) {
+      let tx = x + KNIGHT[k][0], ty = y + KNIGHT[k][1];
+      if (on(s, tx, ty)) { const q = sq[ty * w + tx]; if (q && q.t === 'N' && en(q)) return true; }
+      tx = x + CAMEL[k][0]; ty = y + CAMEL[k][1];
+      if (on(s, tx, ty)) { const q = sq[ty * w + tx]; if (q && q.t === 'W' && en(q)) return true; }
+    }
+    return false;
+  }
+
+  function nextTurn(s, from) {
+    const n = s.players.length; let t = from == null ? s.turn : from;
+    for (let k = 0; k < n; k++) { t = (t + 1) % n; if (s.players[t].alive) return t; }
+    return t;
+  }
+
+  function make(s, m) {
+    const p = s.sq[m.f];
+    const cap = m.ep != null ? s.sq[m.ep] : s.sq[m.t];
+    const u = { m, p, cap, ep: s.ep, half: s.half, turn: s.turn, kf: -1, killed: -1, sc: 0, rook: null };
+    if (m.ep != null) s.sq[m.ep] = null;
+    s.sq[m.t] = m.promo ? { t: m.promo, o: p.o, mv: true } : (p.mv ? p : { t: p.t, o: p.o, mv: true });
+    s.sq[m.f] = null;
+    if (m.castle) { const r = s.sq[m.castle.rf]; u.rook = r; s.sq[m.castle.rf] = null; s.sq[m.castle.rt] = { t: 'R', o: r.o, mv: true }; }
+    if (p.t === 'K') { u.kf = m.f; s.kings[p.o] = m.t; }
+    if (cap) {
+      if (s.players[p.o] && (!s.players[cap.o] || s.players[cap.o].alive)) { u.sc = VALUE[cap.t] === 20000 ? 20 : Math.round(VALUE[cap.t] / 100); s.players[p.o].score += u.sc; }
+      if (cap.t === 'K' && s.players[cap.o]) {
+        s.kings[cap.o] = -1;
+        if (s.players[cap.o].alive) { s.players[cap.o].alive = false; u.killed = cap.o; }
+      }
+    }
+    s.ep = m.dbl ? { sq: (m.f + m.t) / 2, pawn: m.t, o: p.o } : null;
+    s.half = (p.t === 'P' || cap) ? 0 : s.half + 1;
+    s.ply++;
+    s.turn = nextTurn(s);
+    return u;
+  }
+
+  function unmake(s, u) {
+    const m = u.m;
+    s.sq[m.f] = u.p; s.sq[m.t] = null;
+    if (m.ep != null) s.sq[m.ep] = u.cap; else s.sq[m.t] = u.cap;
+    if (m.castle) { s.sq[m.castle.rf] = u.rook; s.sq[m.castle.rt] = null; }
+    if (u.kf >= 0) s.kings[u.p.o] = u.kf;
+    if (u.cap) {
+      if (s.players[u.p.o]) s.players[u.p.o].score -= u.sc;
+      if (u.cap.t === 'K' && s.players[u.cap.o]) s.kings[u.cap.o] = m.ep != null ? m.ep : m.t;
+    }
+    if (u.killed >= 0) s.players[u.killed].alive = true;
+    s.ep = u.ep; s.half = u.half; s.turn = u.turn; s.ply--;
+  }
+
+  function pseudoMoves(s, o) {
+    const out = [];
+    for (let i = 0; i < s.sq.length; i++) { const p = s.sq[i]; if (p && p.o === o) pieceMoves(s, i, out); }
+    return out;
+  }
+
+  function inCheck(s, o) { const k = s.kings[o]; return k != null && k >= 0 && attacked(s, k, o); }
+
+  function legalMoves(s, o) {
+    if (o == null) o = s.turn;
+    const ps = pseudoMoves(s, o);
+    if (!s.rules.check) return ps;
+    const out = [];
+    for (const m of ps) {
+      const u = make(s, m);
+      if (!inCheck(s, o)) out.push(m);
+      unmake(s, u);
+    }
+    return out;
+  }
+
+  function legalFrom(s, i) {
+    const p = s.sq[i]; if (!p) return [];
+    const ps = pieceMoves(s, i, []);
+    if (!s.rules.check) return ps;
+    return ps.filter(m => { const u = make(s, m); const ok = !inCheck(s, p.o); unmake(s, u); return ok; });
+  }
+
+  function sameMove(a, b) { return a.f === b.f && a.t === b.t && (a.promo || null) === (b.promo || null); }
+
+  function findLegal(s, m) {
+    const p = s.sq[m.f]; if (!p || p.o !== s.turn) return null;
+    return legalFrom(s, m.f).find(x => sameMove(x, m)) || null;
+  }
+
+  function sqName(s, i) { const x = i % s.w, y = (i / s.w) | 0; return FILES[x] + (s.h - y); }
+
+  // Standard-ish algebraic notation
+  function san(s, m) {
+    const p = s.sq[m.f]; if (!p) return '?';
+    if (m.castle) return (m.t % s.w) > (m.f % s.w) ? 'O-O' : 'O-O-O';
+    const cap = m.ep != null || !!s.sq[m.t];
+    let str = '';
+    if (p.t === 'P') { str = cap ? FILES[m.f % s.w] + 'x' : ''; }
+    else {
+      str = p.t;
+      const others = pseudoMoves(s, p.o).filter(x => x.t === m.t && x.f !== m.f && s.sq[x.f].t === p.t);
+      if (others.length) {
+        const sameFile = others.some(x => x.f % s.w === m.f % s.w);
+        str += sameFile ? String(s.h - ((m.f / s.w) | 0)) : FILES[m.f % s.w];
+        if (sameFile && others.some(x => ((x.f / s.w) | 0) === ((m.f / s.w) | 0))) str = p.t + sqName(s, m.f);
+      }
+      if (cap) str += 'x';
+    }
+    str += sqName(s, m.t);
+    if (m.promo) str += '=' + m.promo;
+    const u = make(s, m);
+    if (s.rules.check) {
+      const opp = s.turn;
+      if (inCheck(s, opp)) str += legalMoves(s, opp).length ? '+' : '#';
+    }
+    unmake(s, u);
+    return str;
+  }
+
+  // Result for a 2-player game with check rules: null | {result:'1-0'|'0-1'|'1/2-1/2', reason}
+  function status2p(s, repCount) {
+    const o = s.turn, moves = legalMoves(s, o);
+    if (!moves.length) {
+      if (inCheck(s, o)) return { winner: 1 - o, result: o === 0 ? '0-1' : '1-0', reason: 'checkmate' };
+      return { winner: -1, result: '1/2-1/2', reason: 'stalemate' };
+    }
+    if (s.half >= 100) return { winner: -1, result: '1/2-1/2', reason: '50-move rule' };
+    if (repCount >= 3) return { winner: -1, result: '1/2-1/2', reason: 'repetition' };
+    let mat = 0, minors = 0;
+    for (const p of s.sq) if (p && p.t !== 'K') { if (p.t === 'N' || p.t === 'B') minors++; else mat++; }
+    if (!mat && minors <= 1) return { winner: -1, result: '1/2-1/2', reason: 'insufficient material' };
+    return null;
+  }
+
+  function posKey(s) {
+    let k = '';
+    for (const p of s.sq) k += p ? (p.t + p.o) : '.';
+    return k + '|' + s.turn + '|' + (s.ep ? s.ep.sq : '');
+  }
+
+  // ---------- Setups ----------
+  function classicSetup() {
+    const s = createState({ w: 10, h: 10, players: [{ fwd: [0, -1] }, { fwd: [0, 1] }], rules: { check: true, castling: true } });
+    for (let x = 0; x < 10; x++) {
+      s.sq[90 + x] = { t: BACK[x], o: 0, mv: false }; s.sq[80 + x] = { t: 'P', o: 0, mv: false };
+      s.sq[x] = { t: BACK[x], o: 1, mv: false }; s.sq[10 + x] = { t: 'P', o: 1, mv: false };
+    }
+    computeKings(s);
+    return s;
+  }
+
+  // 1v1v1: 16x16 cross board (3x3 corners removed). South, West, East armies.
+  function threeSetup() {
+    const W = 16, L = W - 1;
+    const s = createState({ w: W, h: W, players: [{ fwd: [0, -1] }, { fwd: [1, 0] }, { fwd: [-1, 0] }], rules: { check: true, kingCapture: true } });
+    for (let y = 0; y < W; y++) for (let x = 0; x < W; x++) if ((x < 3 || x > L - 3) && (y < 3 || y > L - 3)) s.vd[y * W + x] = 1;
+    for (let k = 0; k < 10; k++) {
+      s.sq[L * W + 3 + k] = { t: BACK[k], o: 0, mv: false }; s.sq[(L - 1) * W + 3 + k] = { t: 'P', o: 0, mv: false };
+      s.sq[(3 + k) * W + 0] = { t: BACK[k], o: 1, mv: false }; s.sq[(3 + k) * W + 1] = { t: 'P', o: 1, mv: false };
+      s.sq[(L - 3 - k) * W + L] = { t: BACK[k], o: 2, mv: false }; s.sq[(L - 3 - k) * W + L - 1] = { t: 'P', o: 2, mv: false };
+    }
+    computeKings(s);
+    return s;
+  }
+
+  // Eliminate a player in a multi-player game: their pieces turn grey (owner stays, alive=false)
+  function eliminate(s, o) { if (s.players[o]) { s.players[o].alive = false; if (s.turn === o) s.turn = nextTurn(s); } }
+
+  return {
+    VALUE, NAMES, ORTH, DIAG, KING8, KNIGHT, CAMEL, PROMOS, BACK, FILES,
+    createState, on, inB, computeKings, clone, pieceMoves, attacked, make, unmake, nextTurn,
+    pseudoMoves, legalMoves, legalFrom, inCheck, findLegal, sameMove, san, sqName, status2p, posKey,
+    classicSetup, threeSetup, eliminate
+  };
+});

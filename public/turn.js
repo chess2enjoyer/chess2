@@ -1,0 +1,396 @@
+/* Chess2 Classic and 1v1v1 screens (local vs bots, or online through the server). */
+(function () {
+  'use strict';
+  const P = U.P;
+  const START_COUNT = { P: 10, N: 2, B: 2, T: 1, W: 1, R: 2, Q: 1 };
+  const SEAT_COL = { classic: P.classic, three: P.three };
+  const ROT3 = [0, 3, 1];
+
+  // ======================================================================
+  class TurnGame {
+    constructor(scr, o) {
+      Object.assign(this, o); // kind, online, mySeat, M, cfg
+      this.scr = scr; this.board = scr.board; this.sel = null; this.view = null; this.flip = false; this.positions = [];
+      this.board.h = { onSelect: i => this.select(i), onMove: (f, t, dragged) => this.tryMove(f, t, dragged) };
+      this.showAna = localStorage.getItem('c2ana') !== '0';
+      this.rev = this.kind === 'classic' ? new C2Review.Reviewer(() => this.onReview()) : new C2Review.MultiReviewer(() => this.onReview());
+      C2Review.UI.mountBar();
+      this.renderPanel();
+      if (!this.online) { this.setSnap(C2Match.snapshot(this.M, Date.now())); this.clockT = setInterval(() => this.localTick(), 200); this.maybeBot(); }
+      this.uiT = setInterval(() => this.renderClocks(), 100);
+      this.keyH = e => this.key(e); window.addEventListener('keydown', this.keyH);
+    }
+    destroy() { if (this.rev) this.rev.destroy(); C2Review.UI.unmountBar(); clearInterval(this.clockT); clearInterval(this.uiT); clearTimeout(this.botT); window.removeEventListener('keydown', this.keyH); }
+
+    pal() { return SEAT_COL[this.kind]; }
+    colorOf(s) { return p => (s.players[p.o] && !s.players[p.o].alive && this.kind === 'three') ? P.dead : this.pal()[p.o]; }
+    rot() { return this.kind === 'classic' ? ((this.mySeat === 1) !== this.flip ? 2 : 0) : (ROT3[this.mySeat] + (this.flip ? 2 : 0)) % 4; }
+
+    setSnap(snap, mine) {
+      // remember the count ourselves: local snapshots share the live moves array, so this.snap.moves.length is already updated
+      const prev = this.seenMoves || 0;
+      const wasOver = this.wasOver;
+      this.snap = snap; this.snapAt = performance.now();
+      this.seenMoves = snap.moves.length; this.wasOver = !!snap.over;
+      this.extend();
+      let anim = null;
+      if (snap.moves.length > prev) {
+        const m = snap.moves[snap.moves.length - 1], before = this.positions[snap.moves.length - 1];
+        Sound.play(before && (before.sq[m.t] || m.ep != null) ? 'cap' : 'move');
+        const capP = before ? (m.ep != null ? before.sq[m.ep] : before.sq[m.t]) : null;
+        anim = [{ f: mine ? null : m.f, t: m.t, cap: capP && m.ep == null ? capP : null }];
+        if (m.castle) anim.push({ f: m.castle.rf, t: m.castle.rt });
+        if (m.ep != null && capP) anim.push({ f: null, t: m.ep, cap: capP });
+        if (this.view != null) this.view = null;
+        this.board.ann = { arrows: [], marks: {} };
+        this.sel = null;
+      }
+      if (this.rev) this.rev.sync(this.positions, snap.moves, snap.over);
+      this.update(anim);
+      if (snap.over && !wasOver) this.gameOver();
+    }
+
+    extend() {
+      const mv = this.snap.moves;
+      if (!this.positions.length) this.positions.push(this.kind === 'classic' ? C2.classicSetup() : C2.threeSetup());
+      if (this.positions.length > mv.length + 1) this.positions.length = mv.length + 1;
+      while (this.positions.length <= mv.length) {
+        const s = C2.clone(this.positions[this.positions.length - 1]);
+        C2.make(s, mv[this.positions.length - 1]);
+        this.positions.push(s);
+      }
+    }
+
+    viewed() {
+      if (this.view == null) return { s: this.snap.s, last: this.snap.last, live: true };
+      const m = this.snap.moves[this.view - 1];
+      return { s: this.positions[this.view], last: m ? { f: m.f, t: m.t } : null, live: false };
+    }
+
+    myTurn() { const s = this.snap.s; return !this.snap.over && s.turn === this.mySeat && s.players[this.mySeat].alive && !this.thinking; }
+
+    update(anim) {
+      const v = this.viewed(), s = v.s, canMove = v.live && this.myTurn();
+      if (this.sel != null && (!canMove || !s.sq[this.sel] || s.sq[this.sel].o !== this.mySeat)) this.sel = null;
+      const targets = new Map();
+      if (this.sel != null) for (const m of C2.legalFrom(s, this.sel)) targets.set(m.t, (s.sq[m.t] || m.ep != null) ? 'cap' : 'move');
+      const marks = {};
+      s.players.forEach((p, o) => { if (p.alive && C2.inCheck(s, o)) marks[s.kings[o]] = 'check'; });
+      this.board.set({
+        w: s.w, h: s.h, sq: s.sq, vd: s.vd, rot: this.rot(), colorOf: this.colorOf(s), sel: this.sel, targets, last: v.last, marks,
+        coords: this.kind === 'classic', anim,
+        pickable: i => canMove && s.sq[i] && s.sq[i].o === this.mySeat
+      });
+      this.renderBars(s); this.renderMoves(); this.renderSide(); this.renderReview();
+    }
+
+    viewPly() { return this.view == null ? this.snap.moves.length : this.view; }
+
+    renderReview() {
+      if (!this.rev) return;
+      const UI = C2Review.UI, k = this.viewPly(), multi = this.kind !== 'classic';
+      UI.show(this.showAna);
+      if (multi) UI.barMulti(this.rev.sharesAt(k), this.pal(), this.mySeat);
+      else UI.bar2(this.rev.evalAt(k), this.rot() === 2);
+      const c = k > 0 && this.showAna ? this.rev.cls[k - 1] : null;
+      UI.badge(this.board.el, c ? this.snap.moves[k - 1].t : null, c && c.cls);
+      const box = U.$('#reviewBox');
+      if (box) {
+        if (!this.snap.over || !this.showAna) { box.style.display = 'none'; return; }
+        box.style.display = '';
+        const n = this.snap.seats.length, sm = multi ? this.rev.summary(n) : this.rev.summary();
+        const cols = this.snap.seats.map((x, i) => ({ name: U.esc(x.name), acc: sm[i].acc, counts: sm[i].counts, color: this.pal()[i] }));
+        box.innerHTML = UI.table(cols) + (this.rev.ana.filter(Boolean).length < (multi ? this.snap.moves.length : this.positions.length) ? '<div class="muted">Analysing…</div>' : '');
+      }
+    }
+
+    onReview() { this.renderMoves(); this.renderReview(); }
+
+    select(i) { this.sel = i; this.update(); }
+
+    tryMove(f, t, dragged) {
+      const s = this.snap.s;
+      if (!this.myTurn() || this.view != null) return;
+      const opts = C2.legalFrom(s, f).filter(m => m.t === t);
+      if (!opts.length) { this.sel = null; this.update(); return; }
+      if (opts.length > 1) return this.promo(opts, dragged);
+      this.commit(opts[0], dragged);
+    }
+
+    promo(opts, dragged) {
+      const holder = U.$('#holder'), col = this.pal()[this.mySeat];
+      const el = document.createElement('div'); el.className = 'promo';
+      el.innerHTML = opts.map((m, i) => '<div data-i="' + i + '" title="' + C2.NAMES[m.promo] + '"><span class="pc ' + C2Pieces.cls(m.promo, col) + '"></span></div>').join('');
+      el.onclick = e => { const d = e.target.closest('[data-i]'); if (!d) return; el.remove(); this.commit(opts[+d.dataset.i], dragged); };
+      holder.appendChild(el);
+    }
+
+    commit(m, dragged) {
+      this.sel = null;
+      if (this.online) {
+        Net.send({ type: 'move', m: { f: m.f, t: m.t, promo: m.promo } });
+        // optimistic local preview until the server confirms
+        const s = C2.clone(this.snap.s), san = C2.san(s, m); C2.make(s, m);
+        this.setSnap(Object.assign({}, this.snap, { s, sans: this.snap.sans.concat([san]), moves: this.snap.moves.concat([m]), last: { f: m.f, t: m.t } }), dragged);
+        return;
+      }
+      C2Match.play(this.M, m, Date.now());
+      this.setSnap(C2Match.snapshot(this.M, Date.now()), dragged);
+      this.maybeBot();
+    }
+
+    maybeBot() {
+      const M = this.M; if (M.over) return;
+      const seat = M.seats[M.s.turn]; if (!seat.bot) return;
+      this.thinking = true;
+      this.botT = setTimeout(() => {
+        const mv = this.kind === 'classic' ? C2AI.bestMove2p(M.s, seat.bot) : C2AI.bestMoveMulti(M.s, seat.bot);
+        if (mv) C2Match.play(M, mv, Date.now());
+        this.thinking = false;
+        this.setSnap(C2Match.snapshot(M, Date.now()));
+        this.maybeBot();
+      }, 1000);
+    }
+
+    localTick() { if (C2Match.tick(this.M, Date.now())) { this.setSnap(C2Match.snapshot(this.M, Date.now())); this.maybeBot(); } }
+
+    clockOf(i) {
+      const sn = this.snap; if (!sn.clocks) return null;
+      let c = sn.clocks[i];
+      if (sn.running && !sn.over && sn.s.turn === i) c -= performance.now() - this.snapAt;
+      return Math.max(0, c);
+    }
+    renderClocks() {
+      if (!this.snap || !this.snap.clocks) return;
+      this.snap.seats.forEach((x, i) => {
+        const el = document.getElementById('ck-' + i); if (!el) return;
+        const ms = this.clockOf(i); el.textContent = U.fmt(ms);
+        el.classList.toggle('active', this.snap.s.turn === i && !this.snap.over);
+        el.classList.toggle('low', ms < 20000);
+      });
+    }
+
+    barHtml(s, i, mini) {
+      const seat = this.snap.seats[i], col = this.pal()[i], pl = s.players[i];
+      let sub = '';
+      if (this.kind === 'classic') {
+        const cnt = {}; for (const p of s.sq) if (p && p.o !== i) cnt[p.t] = (cnt[p.t] || 0) + 1;
+        let caps = '', mat = { 0: 0, 1: 0 };
+        for (const p of s.sq) if (p && p.t !== 'K') mat[p.o] += C2.VALUE[p.t];
+        for (const t of ['P', 'N', 'B', 'T', 'W', 'R', 'Q']) for (let k = 0; k < Math.max(0, START_COUNT[t] - (cnt[t] || 0)); k++) caps += U.pc(t, this.pal()[1 - i], 18);
+        const diff = Math.round((mat[i] - mat[1 - i]) / 100);
+        sub = '<div class="caps">' + caps + (diff > 0 ? '<b>+' + diff + '</b>' : '') + '</div>';
+      } else sub = '<div class="caps">' + (pl.alive ? pl.score + ' pts' : 'eliminated · ' + pl.score + ' pts') + '</div>';
+      const name = U.esc(seat.name) + (seat.bot ? '<small>(' + (this.kind === 'classic' ? (C2AI.BOTS.find(b => b.id === seat.bot) || {}).rating || 'bot' : 'bot') + ')</small>' : (seat.rating ? '<small>(' + seat.rating + ')</small>' : ''));
+      return '<div class="pl' + (s.turn === i && !this.snap.over ? ' turn' : '') + (pl.alive ? '' : ' dead') + '">' + U.avatar(col, 'K', mini ? 34 : 40) +
+        '<div class="pinfo"><div class="pn">' + name + '</div>' + sub + '</div>' +
+        (this.snap.clocks ? '<div class="clock' + (mini ? ' mini' : '') + '" id="ck-' + i + '">' + U.fmt(this.clockOf(i)) + '</div>' : '') + '</div>';
+    }
+    renderBars(s) {
+      const top = U.$('#pTop'), bot = U.$('#pBot'); if (!top) return;
+      const me = this.kind === 'classic' ? (this.flip ? 1 - this.mySeat : this.mySeat) : this.mySeat;
+      bot.innerHTML = this.barHtml(s, me, false);
+      if (this.kind === 'classic') top.innerHTML = this.barHtml(s, 1 - me, false);
+      else { top.className = 'pbar multi'; top.innerHTML = [0, 1, 2].filter(i => i !== me).map(i => this.barHtml(s, i, true)).join(''); }
+      this.renderClocks();
+    }
+
+    renderPanel() {
+      const panel = U.$('#panel');
+      const icon = U.pc(this.kind === 'classic' ? 'K' : 'N', this.kind === 'classic' ? P.classic[0] : P.three[0], 26);
+      const title = this.kind === 'classic' ? (this.online ? 'Online Game' : 'vs ' + U.esc(this.M.seats.find(x => x.bot).name)) : '1v1v1' + (this.online ? ' Online' : ' vs Bots');
+      panel.innerHTML = '<div class="ph">' + icon + title + '</div>' +
+        (this.kind === 'three' ? '<div class="pbody" style="flex:none;max-height:260px"><div class="plist" id="plist"></div><div class="events" id="events"></div></div>' : '') +
+        '<div class="moves' + (this.kind === 'three' ? ' mflow' : '') + '" id="moves"></div>' +
+        '<div class="review" id="reviewBox" style="display:none"></div>' +
+        '<div class="navbtns"><button class="btn" data-n="first">⏮</button><button class="btn" data-n="prev">◀</button><button class="btn" data-n="next">▶</button><button class="btn" data-n="last">⏭</button></div>' +
+        '<div class="actions"><button class="btn" data-a="resign">⚑ Resign</button><button class="btn" data-a="flip">⇅ Flip</button><button class="btn" data-a="new">+ New Game</button>' + '<button class="btn" data-a="ana">📊 Analysis: ' + (this.showAna ? 'On' : 'Off') + '</button></div>' +
+        (this.online ? '<div class="chat"><div class="chatlog" id="chatlog"><div class="muted">Chat with your opponents. Be nice!</div></div><input id="chatIn" placeholder="Send a message…" maxlength="200"></div>' : '');
+      panel.onclick = e => {
+        const n = e.target.closest('[data-n]'); if (n) return this.nav(n.dataset.n);
+        const mv = e.target.closest('[data-ply]'); if (mv) { this.view = +mv.dataset.ply === this.snap.moves.length ? null : +mv.dataset.ply; this.sel = null; this.update(); return; }
+        const a = e.target.closest('[data-a]'); if (!a) return;
+        if (a.dataset.a === 'flip') { this.flip = !this.flip; this.update(); }
+        if (a.dataset.a === 'ana') { this.showAna = !this.showAna; localStorage.setItem('c2ana', this.showAna ? '1' : '0'); a.textContent = '📊 Analysis: ' + (this.showAna ? 'On' : 'Off'); this.update(); }
+        if (a.dataset.a === 'resign') this.resign();
+        if (a.dataset.a === 'new') { if (this.snap.over || confirm('Leave this game? It counts as a resignation.')) { if (!this.snap.over) this.resign(true); this.scr.showSetup(); } }
+      };
+      const ci = U.$('#chatIn');
+      if (ci) ci.onkeydown = e => { if (e.key === 'Enter' && ci.value.trim()) { Net.send({ type: 'chat', text: ci.value }); ci.value = ''; } };
+    }
+
+    chat(from, text) {
+      const log = U.$('#chatlog'); if (!log) return;
+      const d = document.createElement('div'); d.innerHTML = '<b>' + U.esc(from) + ':</b> ' + U.esc(text); log.appendChild(d); log.scrollTop = 1e9;
+    }
+
+    renderMoves() {
+      const el = U.$('#moves'); if (!el) return;
+      const sans = this.snap.sans, cur = this.view == null ? sans.length : this.view;
+      let h = '';
+      if (this.kind === 'classic') {
+        for (let i = 0; i < sans.length; i += 2) {
+          const ic = j => (this.rev && this.showAna && this.rev.cls[j]) ? '<span title="' + C2Review.CLS[this.rev.cls[j].cls].label + '">' + C2Review.icon(this.rev.cls[j].cls, 15) + '</span>' : '';
+          h += '<div class="mrow"><span class="n">' + (i / 2 + 1) + '.</span><span class="mv' + (cur === i + 1 ? ' cur' : '') + '" data-ply="' + (i + 1) + '">' + ic(i) + sans[i] + '</span>' +
+            (sans[i + 1] ? '<span class="mv' + (cur === i + 2 ? ' cur' : '') + '" data-ply="' + (i + 2) + '">' + ic(i + 1) + sans[i + 1] + '</span>' : '<span></span>') + '</div>';
+        }
+      } else {
+        sans.forEach((sn, i) => {
+          const pos = this.positions[i], mover = pos && pos.sq[this.snap.moves[i].f] ? pos.sq[this.snap.moves[i].f].o : 0;
+          const c = this.rev && this.showAna && this.rev.cls[i];
+          h += '<span class="mv' + (cur === i + 1 ? ' cur' : '') + '" data-ply="' + (i + 1) + '"><i style="background:' + this.pal()[mover][0] + '"></i>' + (c ? '<span title="' + C2Review.CLS[c.cls].label + '">' + C2Review.icon(c.cls, 14) + '</span>' : '') + sn + '</span>';
+        });
+      }
+      el.innerHTML = h || '<div class="muted" style="padding:10px">' + (this.kind === 'classic' ? 'White to move. Good luck!' : 'Red moves first, then Blue, then Green.') + '</div>';
+      if (this.view == null) el.scrollTop = 1e9;
+    }
+
+    renderSide() {
+      if (this.kind !== 'three') return;
+      const s = this.snap.s, pl = U.$('#plist'), ev = U.$('#events'); if (!pl) return;
+      pl.innerHTML = s.players.map((p, i) => '<div class="prow' + (i === this.mySeat ? ' me' : '') + (p.alive ? '' : ' dead') + '">' + U.avatar(this.pal()[i], 'K', 28) +
+        '<div><b>' + U.esc(this.snap.seats[i].name) + '</b><div class="muted">' + C2Match.seatName({ kind: 'three' }, i) + (s.turn === i && !this.snap.over ? ' · to move' : '') + (p.alive ? '' : ' · out') + '</div></div><span class="sc">' + p.score + '</span></div>').join('');
+      ev.innerHTML = this.snap.events.map(e => '<div>• ' + U.esc(e) + '</div>').join('');
+    }
+
+    nav(n) {
+      const len = this.snap.moves.length; let v = this.view == null ? len : this.view;
+      if (n === 'first') v = 0; if (n === 'prev') v = Math.max(0, v - 1); if (n === 'next') v = Math.min(len, v + 1); if (n === 'last') v = len;
+      this.view = v === len ? null : v; this.sel = null; this.update();
+    }
+    key(e) {
+      if (e.target.tagName === 'INPUT') return;
+      if (e.key === 'ArrowLeft') this.nav('prev'); else if (e.key === 'ArrowRight') this.nav('next');
+      else if (e.key === 'ArrowUp') this.nav('first'); else if (e.key === 'ArrowDown') this.nav('last'); else return;
+      e.preventDefault();
+    }
+
+    resign(silent) {
+      if (this.snap.over) return;
+      if (!silent && !confirm('Are you sure you want to resign?')) return;
+      if (this.online) { Net.send({ type: 'resign' }); return; }
+      C2Match.resign(this.M, this.mySeat, Date.now());
+      if (this.kind === 'three' && !this.M.over) { // let the bots finish it
+        while (!this.M.over) { const mv = C2AI.bestMoveMulti(this.M.s, 1); if (!mv) break; C2Match.play(this.M, mv, Date.now()); }
+      }
+      this.setSnap(C2Match.snapshot(this.M, Date.now()));
+    }
+
+    gameOver() {
+      const o = this.snap.over, me = this.mySeat;
+      Sound.play('end');
+      let title;
+      if (o.winner === me) title = 'You Won!';
+      else if (o.winner < 0) title = 'Draw';
+      else title = this.kind === 'classic' ? (o.winner === 0 ? 'White' : 'Black') + ' Won' : U.esc(this.snap.seats[o.winner].name) + ' Wins';
+      const btns = [];
+      if (!this.online) btns.push({ label: 'Rematch', cls: 'green sm', fn: () => this.scr.startLocal(Object.assign({}, this.cfg, this.kind === 'classic' ? { color: this.mySeat === 0 ? 'b' : 'w' } : {})) });
+      btns.push({ label: 'New Game', cls: this.online ? 'green sm' : '', fn: () => this.scr.showSetup(this.online ? 'online' : 'bots') });
+      btns.push({ label: 'Game Review', fn: () => { const b = U.$('#reviewBox'); if (b) b.scrollIntoView({ behavior: 'smooth' }); } });
+      U.modal(U.$('#holder'), { title, sub: 'by ' + o.reason, buttons: btns });
+    }
+  }
+
+  // ======================================================================
+  class TurnScreen {
+    constructor(main, kind) {
+      this.kind = kind; this.main = main; this.botLvl = 3; this.color = 'w'; this.str = 2;
+      main.innerHTML = U.layout('', kind === 'three' ? 'b3' : '');
+      this.board = new BoardView(U.$('#board'), {});
+      this.showSetup();
+    }
+    destroy() { if (this.game) this.game.destroy(); if (this.game && this.game.online && !this.game.snap.over) Net.send({ type: 'resign' }); Net.send({ type: 'cancel' }); }
+
+    preview() {
+      const s = this.kind === 'classic' ? C2.classicSetup() : C2.threeSetup();
+      const pal = SEAT_COL[this.kind];
+      this.board.h = {};
+      this.board.set({ w: s.w, h: s.h, sq: s.sq, vd: s.vd, rot: 0, colorOf: p => pal[p.o], coords: this.kind === 'classic' });
+      const names = this.kind === 'classic' ? ['You', 'Opponent'] : ['You', 'Opponent', 'Opponent'];
+      U.$('#pBot').className = 'pbar'; U.$('#pTop').className = 'pbar' + (this.kind === 'three' ? ' multi' : '');
+      U.$('#pBot').innerHTML = '<div class="pl">' + U.avatar(pal[0]) + '<div class="pinfo"><div class="pn">' + U.esc(U.name()) + '</div></div></div>';
+      U.$('#pTop').innerHTML = names.slice(1).map((n, i) => '<div class="pl">' + U.avatar(pal[i + 1], 'K', this.kind === 'three' ? 34 : 40) + '<div class="pinfo"><div class="pn">' + n + '</div></div></div>').join('');
+    }
+
+    showSetup(tab) {
+      if (this.game) { this.game.destroy(); this.game = null; }
+      U.closeModal(U.$('#holder'));
+      this.tab = tab || this.tab || 'bots';
+      this.preview();
+      const panel = U.$('#panel');
+      const title = this.kind === 'classic' ? U.pc('K', P.classic[0], 30) + 'Play Chess2' : U.pc('N', P.three[0], 30) + 'Chess2 1v1v1';
+      panel.innerHTML = '<div class="ph">' + title + '</div><div class="tabs"><div class="tab' + (this.tab === 'bots' ? ' on' : '') + '" data-t="bots">🤖 Play Bots</div><div class="tab' + (this.tab === 'online' ? ' on' : '') + '" data-t="online">🌐 Play Online</div></div><div class="pbody" id="setup"></div>';
+      panel.onclick = e => { const t = e.target.closest('[data-t]'); if (t) this.showSetup(t.dataset.t); };
+      const body = U.$('#setup');
+      if (this.tab === 'online') {
+        this.flow = new OnlineFlow(this.kind, body, msg => this.startOnline(msg));
+        this.flow.render();
+        if (this.kind === 'three') body.insertAdjacentHTML('afterbegin', Net.ok ? '<div class="muted">Three players, one board. Red moves, then Blue, then Green. Get checkmated or lose your king and you are out — last king standing wins. Empty seats are filled by bots.</div>' : '');
+        return;
+      }
+      this.flow = null;
+      if (this.kind === 'classic') {
+        body.innerHTML = '<div class="botlist">' + C2AI.BOTS.map(b => '<div class="botc' + (b.id === this.botLvl ? ' on' : '') + '" data-b="' + b.id + '">' + U.avatar(P.classic[1], ['P', 'N', 'T', 'W', 'Q'][b.id - 1], 44) +
+          '<div><div class="bn">' + b.name + ' <span class="muted">' + b.rating + '</span></div><div class="bd">' + b.desc + '</div></div></div>').join('') + '</div>' +
+          '<div class="lbl">I play as</div><div class="grid3">' + [['w', 'White'], ['r', 'Random'], ['b', 'Black']].map(([k, l]) => '<button class="chip' + (this.color === k ? ' on' : '') + '" data-c="' + k + '">' + l + '</button>').join('') + '</div>' +
+          '<button class="btn green wide" data-go="1">Play</button>';
+      } else {
+        body.innerHTML = '<div class="muted">You (Red) face two bot kingdoms on a 16×16 cross-shaped board. Checkmate a rival or capture their king to knock them out. Points are earned for every capture.</div>' +
+          '<div class="lbl">Bot strength</div><div class="grid3">' + [[1, 'Easy'], [2, 'Medium'], [3, 'Hard']].map(([k, l]) => '<button class="chip' + (this.str === k ? ' on' : '') + '" data-s="' + k + '">' + l + '</button>').join('') + '</div>' +
+          '<button class="btn green wide" data-go="1">Play vs 2 Bots</button>';
+      }
+      body.onclick = e => {
+        const b = e.target.closest('[data-b]'); if (b) { this.botLvl = +b.dataset.b; this.showSetup(); return; }
+        const c = e.target.closest('[data-c]'); if (c) { this.color = c.dataset.c; this.showSetup(); return; }
+        const s = e.target.closest('[data-s]'); if (s) { this.str = +s.dataset.s; this.showSetup(); return; }
+        if (e.target.closest('[data-go]')) this.startLocal(this.kind === 'classic' ? { bot: this.botLvl, color: this.color } : { str: this.str });
+      };
+    }
+
+    startLocal(cfg) {
+      if (this.game) this.game.destroy();
+      U.closeModal(U.$('#holder'));
+      let seats, me;
+      if (this.kind === 'classic') {
+        const bot = C2AI.BOTS.find(b => b.id === cfg.bot);
+        me = cfg.color === 'r' ? (Math.random() < 0.5 ? 0 : 1) : cfg.color === 'b' ? 1 : 0;
+        seats = [null, null];
+        seats[me] = { name: U.name(), bot: 0 };
+        seats[1 - me] = { name: bot.name, bot: bot.id, rating: bot.rating };
+      } else {
+        me = 0;
+        const names = ['Baron Tenfold', 'Lady Rookwell', 'Castellan', 'Old Grimm'].sort(() => Math.random() - 0.5);
+        seats = [{ name: U.name(), bot: 0 }, { name: names[0], bot: cfg.str }, { name: names[1], bot: cfg.str }];
+      }
+      const M = C2Match.create(this.kind, seats, null);
+      this.game = new TurnGame(this, { kind: this.kind, online: false, mySeat: me, M, cfg });
+    }
+
+    startOnline(msg) {
+      if (this.game) this.game.destroy();
+      this.pendingSeat = msg.seat; this.game = null;
+      Sound.play('notify');
+    }
+
+    onNet(msg) {
+      if (msg.type === 'state' && msg.snap.kind === this.kind) {
+        if (!this.game || !this.game.online) {
+          if (this.pendingSeat == null) return;
+          this.game = new TurnGame(this, { kind: this.kind, online: true, mySeat: this.pendingSeat, cfg: null });
+          this.pendingSeat = null;
+        }
+        this.game.setSnap(msg.snap); return;
+      }
+      if (msg.type === 'chat' && this.game) { this.game.chat(msg.from, msg.text); return; }
+      if (this.game && this.game.online) {
+        if (msg.type === 'error') U.toast(msg.msg);
+        if (msg.type === 'disconnected') U.toast('Disconnected from server');
+        return;
+      }
+      if (this.flow) this.flow.onNet(msg);
+    }
+  }
+
+  Screens.classic = main => new TurnScreen(main, 'classic');
+  Screens.three = main => new TurnScreen(main, 'three');
+})();
