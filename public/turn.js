@@ -307,6 +307,7 @@
       const title = this.title ? this.title : this.kind === 'classic' ? (this.online ? 'Online Game' : 'vs ' + U.esc(this.M.seats.find(x => x.bot).name)) : MODE_NAME[this.kind] + (this.online ? ' Online' : ' vs Bots');
       panel.innerHTML = '<div class="ph">' + icon + title + '</div>' + (this.talk ? this.talk.html() : '') +
         (this.kind !== 'classic' ? '<div class="pbody" style="flex:none;max-height:260px"><div class="plist" id="plist"></div><div class="events" id="events"></div></div>' : '') +
+        (this.kind === 'classic' ? '<div class="opening" id="opening"></div>' : '') +
         '<div class="moves' + (this.kind !== 'classic' ? ' mflow' : '') + '" id="moves"></div>' +
         '<div class="review" id="reviewBox" style="display:none"></div>' +
         '<div class="navbtns"><button class="btn" data-n="first">⏮</button><button class="btn" data-n="prev">◀</button><button class="btn" data-n="next">▶</button><button class="btn" data-n="last">⏭</button></div>' +
@@ -351,8 +352,18 @@
           h += '<span class="mv' + (cur === i + 1 ? ' cur' : '') + '" data-ply="' + (i + 1) + '"><i style="background:' + this.pal()[mover][0] + '"></i>' + (c ? '<span title="' + C2Review.CLS[c.cls].label + '">' + C2Review.icon(c.cls, 14) + '</span>' : '') + sn + '</span>';
         });
       }
+      this.renderOpening(cur);
       el.innerHTML = h || '<div class="muted" style="padding:10px">' + (this.kind === 'classic' ? 'White to move. Good luck!' : ORDER[this.kind]) + '</div>';
       if (this.view == null) el.scrollTop = 1e9;
+    }
+
+    // the opening name for the position on the board (Classic games from the standard start)
+    renderOpening(ply) {
+      const el = U.$('#opening'); if (!el) return;
+      if (this.snap.start) { el.style.display = 'none'; return; }
+      const o = ply > 0 ? C2Open.lookup(this.snap.sans, ply) : null;
+      el.innerHTML = '<span class="obook">' + C2Review.icon('book', 16) + '</span>' + (o ? U.esc(o.name) : '<span class="muted">' + (this.snap.sans.length ? 'Unnamed opening' : 'Starting Position') + '</span>');
+      el.title = o ? o.name : '';
     }
 
     renderSide() {
@@ -420,7 +431,8 @@
       if (!this.online) btns.push({ label: 'Rematch', cls: 'green sm', fn: () => this.scr.startLocal(Object.assign({}, this.cfg, this.kind === 'classic' ? { color: this.mySeat === 0 ? 'b' : 'w' } : {})) });
       btns.push({ label: 'New Game', cls: this.online ? 'green sm' : '', fn: () => this.scr.showSetup(this.online ? 'online' : this.cfg && this.cfg.coach ? 'coach' : 'bots') });
       btns.push({ label: 'Game Review', fn: () => { const b = U.$('#reviewBox'); if (b) b.scrollIntoView({ behavior: 'smooth' }); } });
-      U.modal(U.$('#holder'), { title, sub: 'by ' + o.reason, buttons: btns });
+      const gambit = this.kind === 'classic' && !this.snap.start ? C2Open.gambitMate(this.snap.sans, o) : null; // e.g. "by checkmate (9-Bit Gambit)"
+      U.modal(U.$('#holder'), { title, sub: 'by ' + o.reason + (gambit ? ' (' + gambit + ')' : ''), buttons: btns });
     }
   }
 

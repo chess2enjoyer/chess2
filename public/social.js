@@ -187,6 +187,8 @@
       const s = positions[k], m = k > 0 ? g.moves[k - 1] : null;
       board.set({ w: s.w, h: s.h, sq: s.sq, vd: s.vd, rot: 0, colorOf: p => pal()[p.o], coords: g.kind === 'classic', last: m ? { f: m.f, t: m.t } : null, anim: slide && m ? [{ f: m.f, t: m.t }] : null });
       const el = U.$('#moves');
+      const op = U.$('#opening');
+      if (op) { const o = k > 0 ? C2Open.lookup(g.sans, k) : null; op.innerHTML = '<span class="obook">' + C2Review.icon('book', 16) + '</span>' + (o ? U.esc(o.name) : '<span class="muted">' + (k ? 'Unnamed opening' : 'Starting Position') + '</span>'); }
       el.innerHTML = g.sans.map((sn, i) => (g.kind === 'classic' && i % 2 === 0 ? '<span class="n">' + (i / 2 + 1) + '.</span>' : '') + '<span class="mv' + (k === i + 1 ? ' cur' : '') + '" data-ply="' + (i + 1) + '">' + sn + '</span>').join('');
     };
     (async () => {
@@ -200,9 +202,12 @@
         let s = g.start ? C2.decodePos(g.start) : C2.setupFor(g.kind); positions = [C2.clone(s)];
         for (const mv of g.moves) { const lm = C2.legalMoves(s).find(x => x.f === mv.f && x.t === mv.t && (x.promo || null) === (mv.promo || null)) || C2.pseudoMoves(s, s.turn).find(x => x.f === mv.f && x.t === mv.t); if (!lm) break; C2.make(s, lm); positions.push(C2.clone(s)); }
         k = positions.length - 1;
+        const wIdx = g.players.findIndex(p => p.place === 1), solo = g.players.filter(p => p.place === 1).length === 1;
+        const gambit = g.kind === 'classic' && !g.start && solo ? C2Open.gambitMate(g.sans, { reason: g.reason, winner: wIdx }) : null;
         const who = g.players.map((p, i) => '<div class="prow">' + U.avatar(pal()[i] || P.classic[0], 'K', 28) + '<b>' + (p.user ? '<a href="#profile/' + encodeURIComponent(p.user) + '">' + U.esc(p.name) + '</a>' : U.esc(p.name)) + '</b>' + (p.before != null && g.rated ? ' <small class="muted">' + p.before + ' → ' + p.after + '</small>' : '') + '</div>').join('');
         U.$('#rp').innerHTML = '<div class="muted">' + (g.kind === 'classic' ? (g.tc ? CAT[g.cat].label + ' · ' + tcLabel(g.tc) : 'Classic vs bot') : '1v1v1') + ' · ' + new Date(g.at).toLocaleString() + '</div><div class="plist">' + who + '</div>' +
-          '<div class="big-status" style="font-size:16px">' + U.esc(g.result) + (g.reason ? '<div class="sub">by ' + U.esc(g.reason) + '</div>' : '') + '</div>' +
+          '<div class="big-status" style="font-size:16px">' + U.esc(g.result) + (g.reason ? '<div class="sub">by ' + U.esc(g.reason) + (gambit ? ' (' + U.esc(gambit) + ')' : '') + '</div>' : '') + '</div>' +
+          (g.kind === 'classic' && !g.start ? '<div class="opening" id="opening"></div>' : '') +
           '<div class="moves' + (g.kind === 'classic' ? '' : ' mflow') + '" id="moves"></div><div class="navbtns"><button class="btn" data-n="0">⏮</button><button class="btn" data-n="-1">◀</button><button class="btn" data-n="1">▶</button><button class="btn" data-n="9999">⏭</button></div>';
         U.$('#panel').onclick = e => {
           const n = e.target.closest('[data-n]'); if (n) { const v = +n.dataset.n; go(v === 0 ? 0 : v === 9999 ? 9999 : k + v); return; }
