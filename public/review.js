@@ -29,19 +29,25 @@
 
   function sameM(a, b) { return a.f === b.f && a.t === b.t && (a.promo || null) === (b.promo || null); }
 
+  // A sacrifice: after the move, an opponent can take the moved piece for less than it is worth
+  // (or it is simply undefended). Works for any number of players.
   function isSacrifice(pos, m) {
-    const p = pos.sq[m.f]; if (!p || p.t === 'P' || p.t === 'K' || pos.players.length !== 2) return false;
-    const s = C2.clone(pos), me = p.o, opp = 1 - me;
+    const p = pos.sq[m.f]; if (!p || p.t === 'P' || p.t === 'K') return false;
+    const s = C2.clone(pos), me = p.o;
     const capVal = s.sq[m.t] ? C2.VALUE[s.sq[m.t].t] : 0;
-    const full = C2.legalMoves(s).find(x => sameM(x, m)); if (!full) return false;
+    const full = (s.rules.check ? C2.legalMoves(s, me) : C2.pseudoMoves(s, me)).find(x => sameM(x, m)); if (!full) return false;
     C2.make(s, full);
-    const piece = s.sq[m.t], V = C2.VALUE[piece.t];
+    const piece = s.sq[m.t]; if (!piece) return false;
+    const V = C2.VALUE[piece.t];
     if (V - capVal < 200) return false;
-    let minAtt = Infinity;
-    for (const r of C2.legalMoves(s, opp)) if (r.t === m.t) minAtt = Math.min(minAtt, C2.VALUE[s.sq[r.f].t]);
-    if (minAtt === Infinity) return false;
-    const defended = C2.attacked(s, m.t, opp);
-    return !defended || minAtt < V;
+    for (let q = 0; q < s.players.length; q++) {
+      if (q === me || !s.players[q].alive) continue;
+      let minAtt = Infinity;
+      for (const r of C2.pseudoMoves(s, q)) if (r.t === m.t && s.sq[r.f]) minAtt = Math.min(minAtt, C2.VALUE[s.sq[r.f].t]);
+      if (minAtt === Infinity) continue;
+      if (!C2.attacked(s, m.t, q) || minAtt < V) return true;
+    }
+    return false;
   }
 
   // Chess2 has no opening database, so "Book" means a standard developing move in the opening:
@@ -73,11 +79,11 @@
     if (inBook && bookish(pos, m, k, loss, prevMove)) cls = 'book';
     else if (sameM(e, best) || loss <= 0.0005) {
       const second = A.moves[1];
-      if (isSacrifice(pos, m) && wpl >= 0.5 && wb < 0.97) cls = 'brilliant';
+      if (isSacrifice(pos, m) && wpl >= 0.5 && (wb < 0.97 || isMate(e.v))) cls = 'brilliant';
       else if (k >= 6 && second && wb - wp(second.v) >= 0.15 && wb < 0.97 && wb > 0.3) cls = 'great';
       else cls = 'best';
     }
-    else if (loss <= 0.02) cls = (isSacrifice(pos, m) && wpl >= 0.5 && wb < 0.97) ? 'brilliant' : 'excellent';
+    else if (loss <= 0.02) cls = (isSacrifice(pos, m) && wpl >= 0.5 && (wb < 0.97 || isMate(e.v))) ? 'brilliant' : 'excellent';
     else if (loss <= 0.05) cls = 'good';
     else if (loss <= 0.10) cls = 'inaccuracy';
     else if (loss <= 0.20) cls = 'mistake';
@@ -197,27 +203,40 @@
       if (this.ana.length > moves.length) this.ana.length = moves.length;
       if (this.sh.length > positions.length) this.sh.length = positions.length;
       if (this.cls.length > moves.length) this.cls.length = moves.length;
-      if (!this.t) this.t = setTimeout(() => this.pump(), 20);
+      this.sched();
     }
     pump() {
       this.t = null;
       if (this.dead || !this.positions) return;
-      const t0 = performance.now(); let any = false;
-      let left = false;
+      const t0 = performance.now(); let any = false, left = false;
       for (let i = 0; i < this.positions.length; i++) {
-        const need = !this.sh[i] || (i < this.moves.length && !this.ana[i]);
-        if (!need) continue;
-        if (performance.now() - t0 > 25) { left = true; break; }
         const pos = this.positions[i];
-        if (!this.sh[i]) this.sh[i] = shares(pos);
-        if (i < this.moves.length && !this.ana[i]) {
-          this.ana[i] = C2AI.analyzeMulti(pos, pos.turn);
-          this.cls[i] = classify(pos, this.ana[i], this.moves[i], 99, i > 0 && this.cls[i - 1] ? this.cls[i - 1].cls : null, false, null);
+        if (!this.sh[i]) { this.sh[i] = shares(pos); any = true; }
+        if (i >= this.moves.length || this.ana[i]) continue;
+        if (performance.now() - t0 > 25) { left = true; break; }
+        // two armies left: the full engine search is exact here (sees sacrifices, mates in several moves)
+        if (pos.players.filter(p => p.alive).length === 2) {
+          if (this.busy) { left = false; break; }
+          this.busy = true;
+          analyzeAsync(pos, a => {
+            this.busy = false;
+            if (this.dead || this.positions[i] !== pos) { this.sched(); return; }
+            this.ana[i] = a; this.recls(); this.onUpdate(); this.sched();
+          });
+          break;
         }
-        any = true;
+        this.ana[i] = C2AI.analyzeMulti(pos, pos.turn); any = true;
       }
-      if (any) this.onUpdate();
-      if (left) this.t = setTimeout(() => this.pump(), 20);
+      if (any) { this.recls(); this.onUpdate(); }
+      if (left) this.sched();
+    }
+    sched() { if (!this.t && !this.dead) this.t = setTimeout(() => this.pump(), 20); }
+    recls() {
+      for (let k = 0; k < this.moves.length; k++) {
+        if (this.cls[k]) continue;
+        if (!this.ana[k]) break; // in order: Miss depends on the previous move
+        this.cls[k] = classify(this.positions[k], this.ana[k], this.moves[k], 99, k > 0 && this.cls[k - 1] ? this.cls[k - 1].cls : null, false, null);
+      }
     }
     sharesAt(k) { return this.sh[k] || (this.positions && this.positions[k] ? shares(this.positions[k]) : null); }
     summary(n) {
