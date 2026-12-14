@@ -11,11 +11,14 @@ const C2 = require('./public/engine.js');
 const AI = require('./public/ai.js');
 const Match = require('./public/match.js');
 const BR = require('./public/br.js');
+const Acc = require('./accounts');
+const Store = require('./store');
 const PORT = Number(process.env.PORT) || 3000;
 
 // ---------------- static files ----------------
 const MIME = { '.html': 'text/html; charset=utf-8', '.js': 'text/javascript; charset=utf-8', '.css': 'text/css; charset=utf-8', '.svg': 'image/svg+xml', '.png': 'image/png', '.ico': 'image/x-icon' };
 const server = http.createServer((req, res) => {
+  if ((req.url || '').startsWith('/api/')) return api(req, res).catch(e => { console.error('api error', e); json(res, 500, { err: 'Server error' }); });
   let p = decodeURIComponent((req.url || '/').split('?')[0]);
   if (p === '/') p = '/index.html';
   const file = path.normalize(path.join(PUB, p));
@@ -27,6 +30,77 @@ const server = http.createServer((req, res) => {
   });
 });
 
+// ---------------- accounts API ----------------
+function json(res, code, obj, headers) { res.writeHead(code, Object.assign({ 'Content-Type': 'application/json', 'Cache-Control': 'no-store' }, headers || {})); res.end(JSON.stringify(obj)); }
+function body(req, max) {
+  return new Promise((ok, bad) => {
+    let n = 0; const parts = [];
+    req.on('data', d => { n += d.length; if (n > max) { bad(new Error('too large')); req.destroy(); } else parts.push(d); });
+    req.on('end', () => { try { ok(JSON.parse(Buffer.concat(parts).toString('utf8') || '{}')); } catch (e) { ok({}); } });
+    req.on('error', bad);
+  });
+}
+const tries = new Map(); // ip -> { n, t }: slow down password guessing
+function limited(req) {
+  const ip = (req.headers['x-forwarded-for'] || req.socket.remoteAddress || '').split(',')[0].trim(), now = Date.now();
+  const e = tries.get(ip) || { n: 0, t: now }; if (now - e.t > 60000) { e.n = 0; e.t = now; }
+  e.n++; tries.set(ip, e); return e.n > 12;
+}
+const secureReq = req => req.headers['x-forwarded-proto'] === 'https';
+
+async function api(req, res) {
+  const url = new URL(req.url, 'http://x'), p = url.pathname, M = req.method;
+  const me = await Acc.userFromCookie(req.headers.cookie);
+  if (p === '/api/me') return json(res, 200, { user: Acc.publicUser(me), persistent: Store.persistent });
+  if ((p === '/api/register' || p === '/api/login') && M === 'POST') {
+    if (limited(req)) return json(res, 429, { err: 'Too many attempts. Wait a minute and try again.' });
+    const b = await body(req, 4000);
+    const r = p === '/api/register' ? await Acc.register(b.name, b.password) : await Acc.login(b.name, b.password);
+    if (r.err) return json(res, 400, { err: r.err });
+    const tok = await Acc.newSession(r.user);
+    return json(res, 200, { user: Acc.publicUser(r.user) }, { 'Set-Cookie': Acc.cookieHeader(tok, secureReq(req)) });
+  }
+  if (p === '/api/logout' && M === 'POST') { Acc.endSession(req.headers.cookie); return json(res, 200, { ok: true }, { 'Set-Cookie': Acc.cookieHeader(null, secureReq(req)) }); }
+  if (p === '/api/profile' && M === 'POST') {
+    if (!me) return json(res, 401, { err: 'Log in first.' });
+    let b; try { b = await body(req, 250000); } catch (e) { return json(res, 413, { err: 'Image too large.' }); }
+    const r = await Acc.updateProfile(me, b);
+    if (r.err) return json(res, 400, { err: r.err });
+    refreshUser(me);
+    return json(res, 200, { user: Acc.publicUser(me) });
+  }
+  let m;
+  if ((m = /^\/api\/user\/([^/]+)$/.exec(p))) {
+    const u = await Acc.getUser(decodeURIComponent(m[1]));
+    if (!u) return json(res, 404, { err: 'No such player.' });
+    const online = [...clients].some(c => c.user && c.user.lname === u.lname);
+    return json(res, 200, { user: Acc.publicUser(u), online, games: await Acc.history(u.lname, 40) });
+  }
+  if ((m = /^\/api\/avatar\/([^/]+)$/.exec(p))) {
+    const a = await Acc.avatar(decodeURIComponent(m[1]));
+    if (!a) { res.writeHead(404); return res.end(); }
+    res.writeHead(200, { 'Content-Type': a.type, 'Cache-Control': 'public, max-age=86400' });
+    return res.end(Buffer.from(a.data, 'base64'));
+  }
+  if ((m = /^\/api\/game\/([^/]+)$/.exec(p))) {
+    const g = await Acc.game(m[1]);
+    return g ? json(res, 200, { game: g }) : json(res, 404, { err: 'Game not found.' });
+  }
+  if (p === '/api/botgame' && M === 'POST') { // offline games vs bots go into your history (unrated)
+    if (!me) return json(res, 401, { err: 'Log in first.' });
+    const b = await body(req, 200000);
+    if (!['classic', 'three', 'br'].includes(b.kind) || !Array.isArray(b.players) || b.players.length > 8) return json(res, 400, { err: 'Bad game.' });
+    const mine = b.players.findIndex(x => x && x.me);
+    if (mine < 0) return json(res, 400, { err: 'Bad game.' });
+    const players = b.players.map((x, i) => ({ name: i === mine ? me.name : String(x.name || 'Bot').slice(0, 30), user: i === mine ? me.lname : null, bot: i !== mine, place: Number(x.place) || 2 }));
+    const okMoves = Array.isArray(b.moves) && b.moves.length <= 1000 && b.moves.every(x => x && Number.isInteger(x.f) && Number.isInteger(x.t));
+    await Acc.recordGame({ kind: b.kind, tc: null, players, result: String(b.result || '').slice(0, 40), reason: String(b.reason || '').slice(0, 60), rated: false,
+      moves: okMoves ? b.moves.map(x => ({ f: x.f, t: x.t, promo: x.promo || null })) : null, sans: okMoves && Array.isArray(b.sans) ? b.sans.map(x => String(x).slice(0, 12)) : null });
+    return json(res, 200, { ok: true });
+  }
+  return json(res, 404, { err: 'Not found' });
+}
+
 // ---------------- minimal WebSocket ----------------
 let nextId = 1;
 const clients = new Set();
@@ -37,14 +111,21 @@ server.on('upgrade', (req, sock) => {
   const accept = crypto.createHash('sha1').update(key + '258EAFA5-E914-47DA-95CA-C5AB0DC85B11').digest('base64');
   sock.write('HTTP/1.1 101 Switching Protocols\r\nUpgrade: websocket\r\nConnection: Upgrade\r\nSec-WebSocket-Accept: ' + accept + '\r\n\r\n');
   sock.setNoDelay(true);
-  const c = { id: nextId++, sock, name: 'Guest', room: null, buf: Buffer.alloc(0), alive: true };
+  const c = { id: nextId++, sock, name: 'Guest', room: null, buf: Buffer.alloc(0), alive: true, user: null, ready: null };
   clients.add(c);
-  sock.on('data', d => { c.buf = Buffer.concat([c.buf, d]); parseFrames(c); });
+  sock.on('data', d => { c.buf = Buffer.concat([c.buf, d]); c.ready.then(() => parseFrames(c)); });
   sock.on('close', () => drop(c));
   sock.on('error', () => drop(c));
-  send(c, { type: 'hello', id: c.id });
-  broadcastCounts();
+  // the login cookie comes with the WebSocket handshake
+  c.ready = Acc.userFromCookie(req.headers.cookie).then(async u => {
+    if (u) { c.user = u; c.name = u.name; }
+    send(c, { type: 'hello', id: c.id, user: Acc.publicUser(u) });
+    send(c, { type: 'gchatlog', list: await Acc.chatLog(60) });
+    broadcastCounts();
+  }).catch(() => {});
 });
+function refreshUser(u) { for (const c of clients) if (c.user && c.user.lname === u.lname) { c.user = u; c.name = u.name; } }
+function seatOf(c, cat) { return { name: c.name, conn: c, bot: 0, user: c.user ? c.user.lname : null, av: c.user ? c.user.av : 0, rating: c.user ? c.user.ratings[cat] : null }; }
 
 function parseFrames(c) {
   while (c.buf.length >= 2) {
@@ -97,7 +178,7 @@ function members(r) { return r.seats.filter(s => s.conn).map(s => s.conn); }
 function bcast(r, obj) { for (const c of members(r)) send(c, obj); }
 
 function lobbyInfo(r) {
-  return { code: r.code, kind: r.kind, priv: r.priv, tc: r.tc, cap: CAPS[r.kind], seats: r.seats.map(s => ({ name: s.name, bot: !!s.bot })), startsIn: r.deadline ? Math.max(0, r.deadline - Date.now()) : null };
+  return { code: r.code, kind: r.kind, priv: r.priv, tc: r.tc, cap: CAPS[r.kind], seats: r.seats.map(s => ({ name: s.name, bot: !!s.bot, user: s.user || null, av: s.av || 0, rating: s.rating || null })), startsIn: r.deadline ? Math.max(0, r.deadline - Date.now()) : null };
 }
 function pushLobby(r) { for (const c of members(r)) send(c, { type: 'lobby', room: lobbyInfo(r), host: r.host === c }); }
 
@@ -105,7 +186,7 @@ function joinRoom(c, r) {
   leave(c);
   if (r.started) return send(c, { type: 'error', msg: 'That game has already started.' });
   if (r.seats.length >= CAPS[r.kind]) return send(c, { type: 'error', msg: 'That room is full.' });
-  r.seats.push({ name: c.name, conn: c, bot: 0 });
+  r.seats.push(seatOf(c, catOf(r)));
   c.room = r;
   if (!r.host) r.host = c;
   if (!r.priv && LOBBY_WAIT[r.kind] && !r.deadline) r.deadline = Date.now() + LOBBY_WAIT[r.kind];
@@ -113,6 +194,7 @@ function joinRoom(c, r) {
   pushLobby(r);
 }
 
+function catOf(r) { return r.kind === 'classic' ? Acc.category(r.tc) : r.kind; }
 function fillBots(r) { while (r.seats.length < CAPS[r.kind]) r.seats.push({ name: botName(r), conn: null, bot: r.kind === 'three' ? 2 : 1 }); }
 
 function startRoom(r) {
@@ -122,15 +204,15 @@ function startRoom(r) {
   r.started = true; r.deadline = null;
   r.seats.forEach((s, i) => { if (s.conn) send(s.conn, { type: 'start', kind: r.kind, seat: i, code: r.code }); });
   if (r.kind === 'br') {
-    r.br = BR.create(r.seats.map(s => ({ name: s.name, bot: !s.conn })));
+    r.br = BR.create(r.seats.map(s => ({ name: s.name, bot: !s.conn, user: s.user, av: s.av, rating: s.rating })));
     let n = 0;
     r.timer = setInterval(() => {
       BR.tick(r.br, 100);
       if (++n % 1 === 0) bcast(r, { type: 'br', s: r.br });
-      if (r.br.phase === 'over') { clearInterval(r.timer); setTimeout(() => rooms.delete(r.code), 60000); }
+      if (r.br.phase === 'over') { clearInterval(r.timer); finishGame(r); setTimeout(() => rooms.delete(r.code), 60000); }
     }, 100);
   } else {
-    r.match = Match.create(r.kind, r.seats.map(s => ({ name: s.name, rating: s.conn ? 1200 : 1200, bot: s.bot })), r.tc);
+    r.match = Match.create(r.kind, r.seats.map(s => ({ name: s.name, rating: s.rating, bot: s.bot, user: s.user, av: s.av })), r.tc);
     pushState(r);
     r.timer = setInterval(() => { if (Match.tick(r.match, Date.now())) afterMove(r); }, 200);
     maybeBot(r);
@@ -140,7 +222,7 @@ function startRoom(r) {
 function pushState(r) { const snap = Match.snapshot(r.match, Date.now()); bcast(r, { type: 'state', snap }); }
 function afterMove(r) {
   pushState(r);
-  if (r.match.over) { clearInterval(r.timer); setTimeout(() => rooms.delete(r.code), 60000); return; }
+  if (r.match.over) { clearInterval(r.timer); finishGame(r); setTimeout(() => rooms.delete(r.code), 60000); return; }
   maybeBot(r);
 }
 function maybeBot(r) {
@@ -154,6 +236,26 @@ function maybeBot(r) {
     if (mv) Match.play(M, mv, Date.now());
     afterMove(r);
   }, 1000);
+}
+
+// save the finished game to every logged-in player's history and update ratings
+async function finishGame(r) {
+  if (r.recorded) return; r.recorded = true;
+  try {
+    let players, result = '', reason = '', moves = null, sans = null;
+    if (r.br) {
+      players = r.seats.map((s, i) => ({ name: s.name.replace(/ \(left\)$/, ''), user: s.user || null, bot: !!s.bot && !s.user, place: r.br.players[i].place || (r.br.winner === i ? 1 : r.seats.length) }));
+      result = r.br.winner >= 0 ? r.br.players[r.br.winner].name + ' won' : 'No winner';
+    } else {
+      const o = r.match.over;
+      players = r.seats.map((s, i) => ({ name: s.name.replace(/ \(left\)$/, ''), user: s.user || null, bot: !!s.bot && !s.user, place: o.winner < 0 ? 1 : (o.winner === i ? 1 : 2) }));
+      result = o.result || (o.winner >= 0 ? r.seats[o.winner].name.replace(/ \(left\)$/, '') + ' won' : 'Draw'); reason = o.reason || '';
+      moves = r.match.moves.map(m => ({ f: m.f, t: m.t, promo: m.promo || null })); sans = r.match.sans.slice();
+    }
+    const humans = players.filter(p => !p.bot).length;
+    const rec = await Acc.recordGame({ kind: r.kind, tc: r.tc, players, result, reason, moves, sans, rated: humans >= 2 && (r.kind !== 'classic' || !!(r.match && r.match.moves.length >= 2)) });
+    bcast(r, { type: 'rated', id: rec.id, rated: rec.rated, cat: rec.cat, players: rec.players.map(p => ({ name: p.name, before: p.before, after: p.after })) });
+  } catch (e) { console.error('could not record game', e); }
 }
 
 function leave(c) {
@@ -193,7 +295,24 @@ function broadcastCounts() {
 
 function onMessage(c, msg) {
   switch (msg.type) {
-    case 'name': c.name = String(msg.name || 'Guest').replace(/[<>]/g, '').slice(0, 20) || 'Guest'; break;
+    case 'name': {
+      if (c.user) break; // logged-in players always use their account name
+      const n = String(msg.name || 'Guest').replace(/[<>]/g, '').trim().slice(0, 20) || 'Guest';
+      c.name = n;
+      Acc.getUser(n).then(u => { if (u && c.name === n) c.name = n.slice(0, 13) + ' (guest)'; });
+      break;
+    }
+    case 'gchat': {
+      const text = String(msg.text || '').replace(/\s+/g, ' ').trim().slice(0, 300);
+      const now = Date.now();
+      if (!text) break;
+      if (c.lastChat && now - c.lastChat < 1200) return send(c, { type: 'error', msg: 'Slow down a little.' });
+      c.lastChat = now;
+      const m = { from: c.name, user: c.user ? c.user.lname : null, av: c.user ? c.user.av : 0, text, at: now };
+      Acc.chatAdd(m);
+      for (const x of clients) send(x, { type: 'gchat', m });
+      break;
+    }
     case 'queue': {
       for (const [k, q] of classicQueue) if (q === c) classicQueue.delete(k);
       leave(c);
@@ -203,7 +322,7 @@ function onMessage(c, msg) {
         if (other && other !== c && clients.has(other)) {
           classicQueue.delete(key);
           const r = newRoom('classic', { tc });
-          r.seats.push({ name: other.name, conn: other, bot: 0 }, { name: c.name, conn: c, bot: 0 });
+          r.seats.push(seatOf(other, Acc.category(tc)), seatOf(c, Acc.category(tc)));
           other.room = r; c.room = r; startRoom(r);
         } else { classicQueue.set(key, c); send(c, { type: 'queued', kind: 'classic' }); }
       } else if (msg.kind === 'three' || msg.kind === 'br') {
@@ -280,6 +399,7 @@ server.on('error', e => {
 server.on('listening', () => {
   const ips = Object.values(os.networkInterfaces()).flat().filter(i => i && i.family === 'IPv4' && !i.internal).map(i => i.address);
   console.log('\n  Chess2 is running!  Keep this window open while you play; close it to quit.\n');
+  console.log('  Accounts are saved in: ' + Store.backend + (Store.persistent ? '' : '  (temporary: lost on restart)'));
   console.log('  Play on this computer:   http://localhost:' + port);
   for (const ip of ips) console.log('  Friends on your Wi-Fi:   http://' + ip + ':' + port);
   console.log('');

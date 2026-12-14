@@ -45,7 +45,7 @@
 
     startLocal() {
       const names = ['Knightshade', 'Queen Decima', 'Sir Pawnsalot', 'Bishop Ambrose', 'Lady Rookwell', 'Old Grimm', 'Castellan', 'Baron Tenfold'].sort(() => Math.random() - .5);
-      const entries = [{ name: U.name(), bot: false }].concat(names.slice(0, this.nBots).map(n => ({ name: n, bot: true })));
+      const entries = [{ name: U.name(), bot: false, user: Acc.me ? Acc.me.name : null, av: Acc.me ? Acc.me.av : 0 }].concat(names.slice(0, this.nBots).map(n => ({ name: n, bot: true })));
       this.s = C2BR.create(entries); this.seat = 0; this.online = false; this.sel = null; this.recvAt = performance.now();
       this.gamePanel();
       let lastT = performance.now();
@@ -136,7 +136,7 @@
         const order = s.players.map((p, i) => i).sort((a, b) => (s.players[b].alive - s.players[a].alive) || (s.players[a].place - s.players[b].place));
         pl.innerHTML = order.map(i => {
           const p = s.players[i], n = s.sq.filter(q => q && q.o === i).length;
-          return '<div class="prow' + (i === me ? ' me' : '') + (p.alive ? '' : ' dead') + '">' + U.avatar(P.br[i % 8], 'K', 26) + '<div><b>' + U.esc(p.name) + '</b><div class="muted">' +
+          return '<div class="prow' + (i === me ? ' me' : '') + (p.alive ? '' : ' dead') + '">' + U.avatarFor(p, P.br[i % 8], 'K', 26) + '<div><b>' + U.profileLink(p, U.esc(p.name)) + '</b><div class="muted">' +
             (p.alive ? n + ' pieces' : '#' + p.place) + ' · ' + p.kills + ' kills</div></div></div>';
         }).join('');
       }
@@ -189,6 +189,8 @@
       const s = this.s, me = s.players[this.seat];
       Sound.play('end');
       const win = s.winner === this.seat;
+      if (!this.online) U.saveBotGame({ kind: 'br', result: s.winner >= 0 ? s.players[s.winner].name + ' won' : 'No winner', reason: '',
+        players: s.players.map((p, i) => ({ name: p.name, me: i === this.seat, place: p.place || (s.winner === i ? 1 : s.players.length) })) });
       U.modal(U.$('#holder'), {
         title: win ? '#1 Champion!' : '#' + (me.place || '?') + ' Place', sub: win ? 'Last king standing with ' + me.kills + ' kills' : (s.winner >= 0 ? U.esc(s.players[s.winner].name) + ' won the battle' : 'Nobody survived the storm'),
         buttons: [{ label: this.online ? 'Back to Lobby' : 'Play Again', cls: 'green sm', fn: () => this.online ? this.setup('online') : this.startLocal() }, { label: 'Close', fn: () => {} }]

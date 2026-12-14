@@ -243,8 +243,8 @@
         const diff = Math.round((mat[i] - mat[1 - i]) / 100);
         sub = '<div class="caps">' + caps + (diff > 0 ? '<b>+' + diff + '</b>' : '') + '</div>';
       } else sub = '<div class="caps">' + (pl.alive ? pl.score + ' pts' : 'eliminated · ' + pl.score + ' pts') + '</div>';
-      const name = U.esc(seat.name) + (seat.bot ? '<small>(' + (this.kind === 'classic' ? (C2AI.BOTS.find(b => b.id === seat.bot) || {}).rating || 'bot' : 'bot') + ')</small>' : (seat.rating ? '<small>(' + seat.rating + ')</small>' : ''));
-      return '<div class="pl' + (s.turn === i && !this.snap.over ? ' turn' : '') + (pl.alive ? '' : ' dead') + '">' + U.avatar(col, 'K', mini ? 34 : 40) +
+      const name = U.profileLink(seat, U.esc(seat.name)) + (seat.bot ? '<small>(' + (this.kind === 'classic' ? (C2AI.BOTS.find(b => b.id === seat.bot) || {}).rating || 'bot' : 'bot') + ')</small>' : (seat.rating ? '<small>(' + seat.rating + ')</small>' : ''));
+      return '<div class="pl' + (s.turn === i && !this.snap.over ? ' turn' : '') + (pl.alive ? '' : ' dead') + '">' + U.avatarFor(seat, col, 'K', mini ? 34 : 40) +
         '<div class="pinfo"><div class="pn">' + name + '</div>' + sub + '</div>' +
         (this.snap.clocks ? '<div class="clock' + (mini ? ' mini' : '') + '" id="ck-' + i + '">' + U.fmt(this.clockOf(i)) + '</div>' : '') + '</div>';
     }
@@ -341,6 +341,12 @@
 
     gameOver() {
       const o = this.snap.over, me = this.mySeat;
+      if (!this.online && !this.saved) { // offline games vs bots go into your game history when you're logged in
+        this.saved = true;
+        U.saveBotGame({ kind: this.kind, result: o.result || (o.winner >= 0 ? this.snap.seats[o.winner].name + ' won' : 'Draw'), reason: o.reason,
+          players: this.snap.seats.map((x, i) => ({ name: x.name, me: i === me, place: o.winner < 0 ? 1 : (o.winner === i ? 1 : 2) })),
+          moves: this.snap.moves.map(m => ({ f: m.f, t: m.t, promo: m.promo || null })), sans: this.snap.sans });
+      }
       Sound.play('end');
       let title;
       if (o.winner === me) title = 'You Won!';
@@ -418,12 +424,12 @@
         const bot = C2AI.BOTS.find(b => b.id === cfg.bot);
         me = cfg.color === 'r' ? (Math.random() < 0.5 ? 0 : 1) : cfg.color === 'b' ? 1 : 0;
         seats = [null, null];
-        seats[me] = { name: U.name(), bot: 0 };
+        seats[me] = { name: U.name(), bot: 0, user: Acc.me ? Acc.me.name : null, av: Acc.me ? Acc.me.av : 0 };
         seats[1 - me] = { name: bot.name, bot: bot.id, rating: bot.rating };
       } else {
         me = 0;
         const names = ['Baron Tenfold', 'Lady Rookwell', 'Castellan', 'Old Grimm'].sort(() => Math.random() - 0.5);
-        seats = [{ name: U.name(), bot: 0 }, { name: names[0], bot: cfg.str }, { name: names[1], bot: cfg.str }];
+        seats = [{ name: U.name(), bot: 0, user: Acc.me ? Acc.me.name : null, av: Acc.me ? Acc.me.av : 0 }, { name: names[0], bot: cfg.str }, { name: names[1], bot: cfg.str }];
       }
       const M = C2Match.create(this.kind, seats, null);
       this.game = new TurnGame(this, { kind: this.kind, online: false, mySeat: me, M, cfg });

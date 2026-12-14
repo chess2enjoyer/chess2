@@ -103,7 +103,7 @@
   }
 
   function snapshot(M, now) {
-    return { kind: M.kind, s: M.s, seats: M.seats.map(x => ({ name: x.name, rating: x.rating, bot: x.bot || 0 })), tc: M.tc, clocks: clocksNow(M, now),
+    return { kind: M.kind, s: M.s, seats: M.seats.map(x => ({ name: x.name, rating: x.rating, bot: x.bot || 0, user: x.user || null, av: x.av || 0 })), tc: M.tc, clocks: clocksNow(M, now),
       running: M.turnStart != null && !M.over, sans: M.sans, moves: M.moves, over: M.over, last: M.last, events: M.events.slice(-6) };
   }
 

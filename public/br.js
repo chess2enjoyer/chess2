@@ -16,7 +16,7 @@
     const size = n <= 3 ? 16 : n <= 5 ? 20 : 24;
     const s = C2.createState({
       w: size, h: size,
-      players: entries.map(e => ({ name: e.name, bot: !!e.bot, kills: 0, place: 0 })),
+      players: entries.map(e => ({ name: e.name, bot: !!e.bot, kills: 0, place: 0, user: e.user || null, av: e.av || 0, rating: e.rating || null })),
       rules: { check: false, omniPawn: true, doubleStep: false, kingCapture: true, castling: false }
     });
     s.mode = 'br'; s.t = 0; s.phase = 'countdown'; s.startAt = COUNTDOWN;

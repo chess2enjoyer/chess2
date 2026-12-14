@@ -81,12 +81,13 @@
 
   let current = null;
   function route() {
-    const r = (location.hash || '#home').slice(1);
+    const full = (location.hash || '#home').slice(1), cut = full.indexOf('/');
+    const r = cut < 0 ? full : full.slice(0, cut), arg = cut < 0 ? null : decodeURIComponent(full.slice(cut + 1));
     if (current && current.destroy) current.destroy();
     current = null;
     const main = U.$('#main'); main.onclick = null;
     U.$$('.nav').forEach(a => a.classList.toggle('on', a.dataset.r === r));
-    if (Screens[r]) current = Screens[r](main);
+    if (Screens[r]) current = Screens[r](main, arg);
     else if (r === 'rules') current = learn(main);
     else current = home(main);
     window.scrollTo(0, 0);
@@ -99,6 +100,8 @@
   ni.onchange = () => { const v = ni.value.trim().slice(0, 20) || U.name(); localStorage.setItem('c2name', v); ni.value = v; Net.send({ type: 'name', name: v }); };
 
   Net.handler = msg => { if (current && current.onNet) current.onNet(msg); };
+  Acc.load().then(() => { const n = U.$('#nameInput'); if (n && !Acc.me) n.value = U.name(); });
+  Acc.listeners.push(() => { if (current && current.onAccount) current.onAccount(); });
   Net.connect();
   window.addEventListener('hashchange', route);
   route();
