@@ -317,6 +317,22 @@
     return s;
   }
 
+  // 1v1v1v1: same cross board, four armies. Turn order goes round the board: South, West, North, East.
+  function fourSetup() {
+    const W = 16, L = W - 1;
+    const s = createState({ w: W, h: W, players: [{ fwd: [0, -1] }, { fwd: [1, 0] }, { fwd: [0, 1] }, { fwd: [-1, 0] }], rules: { check: true, kingCapture: true, castling: true } });
+    for (let y = 0; y < W; y++) for (let x = 0; x < W; x++) if ((x < 3 || x > L - 3) && (y < 3 || y > L - 3)) s.vd[y * W + x] = 1;
+    for (let k = 0; k < 10; k++) {
+      s.sq[L * W + 3 + k] = { t: BACK[k], o: 0, mv: false }; s.sq[(L - 1) * W + 3 + k] = { t: 'P', o: 0, mv: false };
+      s.sq[(3 + k) * W + 0] = { t: BACK[k], o: 1, mv: false }; s.sq[(3 + k) * W + 1] = { t: 'P', o: 1, mv: false };
+      s.sq[0 * W + L - 3 - k] = { t: BACK[k], o: 2, mv: false }; s.sq[1 * W + L - 3 - k] = { t: 'P', o: 2, mv: false };
+      s.sq[(L - 3 - k) * W + L] = { t: BACK[k], o: 3, mv: false }; s.sq[(L - 3 - k) * W + L - 1] = { t: 'P', o: 3, mv: false };
+    }
+    computeKings(s);
+    return s;
+  }
+  function setupFor(kind) { return kind === 'classic' ? classicSetup() : kind === 'four' ? fourSetup() : threeSetup(); }
+
   // Eliminate a player in a multi-player game: their pieces turn grey (owner stays, alive=false)
   function eliminate(s, o) { if (s.players[o]) { s.players[o].alive = false; if (s.turn === o) s.turn = nextTurn(s); } }
 
@@ -324,6 +340,6 @@
     VALUE, NAMES, ORTH, DIAG, KING8, KNIGHT, CAMEL, PROMOS, BACK, FILES,
     createState, on, inB, computeKings, clone, pieceMoves, attacked, make, unmake, nextTurn,
     pseudoMoves, legalMoves, legalFrom, inCheck, findLegal, sameMove, san, sqName, status2p, posKey,
-    classicSetup, threeSetup, eliminate
+    classicSetup, threeSetup, fourSetup, setupFor, eliminate
   };
 });

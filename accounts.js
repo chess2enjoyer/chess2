@@ -4,7 +4,7 @@ const crypto = require('crypto');
 const store = require('./store');
 
 const COOKIE = 'c2sid';
-const CATS = ['bullet', 'blitz', 'rapid', 'three', 'br'];
+const CATS = ['bullet', 'blitz', 'rapid', 'three', 'four', 'br'];
 const START_RATING = 1200;
 
 const lname = n => String(n || '').toLowerCase();
@@ -24,7 +24,12 @@ function publicUser(u) {
   return { name: u.name, created: u.created, desc: u.desc || '', av: u.av || 0, ratings: u.ratings, stats: u.stats };
 }
 
-async function getUser(name) { const k = lname(name); if (!k) return null; return store.get('user:' + k); }
+async function getUser(name) {
+  const k = lname(name); if (!k) return null;
+  const u = await store.get('user:' + k);
+  if (u && u.ratings) for (const c of CATS) if (u.ratings[c] == null) u.ratings[c] = START_RATING; // categories added after the account was made
+  return u;
+}
 function saveUser(u) { store.set('user:' + u.lname, u); }
 
 async function register(name, pw) {

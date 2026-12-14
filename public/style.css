@@ -328,7 +328,7 @@ img.av.pic { border-radius: 4px; object-fit: cover; display: block; flex: none; 
 .pmeta .btn.sm, .ppic .btn.sm { align-self: flex-start; padding: 7px 12px; font-size: 13px; }
 .linkbtn { background: none; border: 0; color: var(--txt3); font-size: 12px; text-decoration: underline; }
 .onl { width: 11px; height: 11px; border-radius: 50%; display: inline-block; background: var(--green); }
-.ratings { display: grid; grid-template-columns: repeat(5, 1fr); gap: 10px; }
+.ratings { display: grid; grid-template-columns: repeat(3, 1fr); gap: 10px; }
 .rcard { display: flex; align-items: center; gap: 10px; background: var(--panel); border-radius: 8px; padding: 12px; }
 .rcard small { display: block; color: var(--txt3); font-weight: 700; } .rcard b { font-size: 22px; }
 .rcard .pc, .ghist .pc { position: static !important; display: inline-block; }

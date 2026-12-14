@@ -1,10 +1,12 @@
-/* Chess2 Classic and 1v1v1 screens (local vs bots, or online through the server). */
+/* Chess2 Classic, 1v1v1 and 1v1v1v1 screens (local vs bots, or online through the server). */
 (function () {
   'use strict';
   const P = U.P;
   const START_COUNT = { P: 10, N: 2, B: 2, T: 1, W: 1, R: 2, Q: 1 };
-  const SEAT_COL = { classic: P.classic, three: P.three };
-  const ROT3 = [0, 3, 1];
+  const SEAT_COL = { classic: P.classic, three: P.three, four: P.four };
+  const ROTS = { three: [0, 3, 1], four: [0, 3, 2, 1] }; // board rotation that puts each army at the bottom
+  const MODE_NAME = { three: '1v1v1', four: '1v1v1v1' };
+  const ORDER = { three: 'Red moves first, then Blue, then Green.', four: 'Red moves first, then Blue, Yellow and Green.' };
 
   // ======================================================================
   class TurnGame {
@@ -25,8 +27,8 @@
     destroy() { clearTimeout(this.preT); if (this.rev) this.rev.destroy(); C2Review.UI.unmountBar(); clearInterval(this.clockT); clearInterval(this.uiT); clearTimeout(this.botT); window.removeEventListener('keydown', this.keyH); }
 
     pal() { return SEAT_COL[this.kind]; }
-    colorOf(s) { return p => (s.players[p.o] && !s.players[p.o].alive && this.kind === 'three') ? P.dead : this.pal()[p.o]; }
-    rot() { return this.kind === 'classic' ? ((this.mySeat === 1) !== this.flip ? 2 : 0) : (ROT3[this.mySeat] + (this.flip ? 2 : 0)) % 4; }
+    colorOf(s) { return p => (s.players[p.o] && !s.players[p.o].alive && this.kind !== 'classic') ? P.dead : this.pal()[p.o]; }
+    rot() { return this.kind === 'classic' ? ((this.mySeat === 1) !== this.flip ? 2 : 0) : (ROTS[this.kind][this.mySeat] + (this.flip ? 2 : 0)) % 4; }
 
     setSnap(snap, mine) {
       // remember the count ourselves: local snapshots share the live moves array, so this.snap.moves.length is already updated
@@ -56,7 +58,7 @@
 
     extend() {
       const mv = this.snap.moves;
-      if (!this.positions.length) this.positions.push(this.kind === 'classic' ? C2.classicSetup() : C2.threeSetup());
+      if (!this.positions.length) this.positions.push(C2.setupFor(this.kind));
       if (this.positions.length > mv.length + 1) this.positions.length = mv.length + 1;
       while (this.positions.length <= mv.length) {
         const s = C2.clone(this.positions[this.positions.length - 1]);
@@ -257,17 +259,17 @@
       const me = this.kind === 'classic' ? (this.flip ? 1 - this.mySeat : this.mySeat) : this.mySeat;
       bot.innerHTML = this.barHtml(s, me, false);
       if (this.kind === 'classic') top.innerHTML = this.barHtml(s, 1 - me, false);
-      else { top.className = 'pbar multi'; top.innerHTML = [0, 1, 2].filter(i => i !== me).map(i => this.barHtml(s, i, true)).join(''); }
+      else { top.className = 'pbar multi'; top.innerHTML = s.players.map((x, i) => i).filter(i => i !== me).map(i => this.barHtml(s, i, true)).join(''); }
       this.renderClocks();
     }
 
     renderPanel() {
       const panel = U.$('#panel');
-      const icon = U.pc(this.kind === 'classic' ? 'K' : 'N', this.kind === 'classic' ? P.classic[0] : P.three[0], 26);
-      const title = this.kind === 'classic' ? (this.online ? 'Online Game' : 'vs ' + U.esc(this.M.seats.find(x => x.bot).name)) : '1v1v1' + (this.online ? ' Online' : ' vs Bots');
+      const icon = U.pc(this.kind === 'classic' ? 'K' : this.kind === 'four' ? 'W' : 'N', this.kind === 'classic' ? P.classic[0] : this.pal()[0], 26);
+      const title = this.kind === 'classic' ? (this.online ? 'Online Game' : 'vs ' + U.esc(this.M.seats.find(x => x.bot).name)) : MODE_NAME[this.kind] + (this.online ? ' Online' : ' vs Bots');
       panel.innerHTML = '<div class="ph">' + icon + title + '</div>' +
-        (this.kind === 'three' ? '<div class="pbody" style="flex:none;max-height:260px"><div class="plist" id="plist"></div><div class="events" id="events"></div></div>' : '') +
-        '<div class="moves' + (this.kind === 'three' ? ' mflow' : '') + '" id="moves"></div>' +
+        (this.kind !== 'classic' ? '<div class="pbody" style="flex:none;max-height:260px"><div class="plist" id="plist"></div><div class="events" id="events"></div></div>' : '') +
+        '<div class="moves' + (this.kind !== 'classic' ? ' mflow' : '') + '" id="moves"></div>' +
         '<div class="review" id="reviewBox" style="display:none"></div>' +
         '<div class="navbtns"><button class="btn" data-n="first">⏮</button><button class="btn" data-n="prev">◀</button><button class="btn" data-n="next">▶</button><button class="btn" data-n="last">⏭</button></div>' +
         '<div class="actions"><button class="btn" data-a="resign">⚑ Resign</button><button class="btn" data-a="flip">⇅ Flip</button><button class="btn" data-a="new">+ New Game</button>' + '<button class="btn" data-a="ana">📊 Analysis: ' + (this.showAna ? 'On' : 'Off') + '</button></div>' +
@@ -307,15 +309,15 @@
           h += '<span class="mv' + (cur === i + 1 ? ' cur' : '') + '" data-ply="' + (i + 1) + '"><i style="background:' + this.pal()[mover][0] + '"></i>' + (c ? '<span title="' + C2Review.CLS[c.cls].label + '">' + C2Review.icon(c.cls, 14) + '</span>' : '') + sn + '</span>';
         });
       }
-      el.innerHTML = h || '<div class="muted" style="padding:10px">' + (this.kind === 'classic' ? 'White to move. Good luck!' : 'Red moves first, then Blue, then Green.') + '</div>';
+      el.innerHTML = h || '<div class="muted" style="padding:10px">' + (this.kind === 'classic' ? 'White to move. Good luck!' : ORDER[this.kind]) + '</div>';
       if (this.view == null) el.scrollTop = 1e9;
     }
 
     renderSide() {
-      if (this.kind !== 'three') return;
+      if (this.kind === 'classic') return;
       const s = this.snap.s, pl = U.$('#plist'), ev = U.$('#events'); if (!pl) return;
       pl.innerHTML = s.players.map((p, i) => '<div class="prow' + (i === this.mySeat ? ' me' : '') + (p.alive ? '' : ' dead') + '">' + U.avatar(this.pal()[i], 'K', 28) +
-        '<div><b>' + U.esc(this.snap.seats[i].name) + '</b><div class="muted">' + C2Match.seatName({ kind: 'three' }, i) + (s.turn === i && !this.snap.over ? ' · to move' : '') + (p.alive ? '' : ' · out') + '</div></div><span class="sc">' + p.score + '</span></div>').join('');
+        '<div><b>' + U.esc(this.snap.seats[i].name) + '</b><div class="muted">' + C2Match.seatName({ kind: this.kind }, i) + (s.turn === i && !this.snap.over ? ' · to move' : '') + (p.alive ? '' : ' · out') + '</div></div><span class="sc">' + p.score + '</span></div>').join('');
       ev.innerHTML = this.snap.events.map(e => '<div>• ' + U.esc(e) + '</div>').join('');
     }
 
@@ -337,7 +339,7 @@
       if (!silent && !confirm('Are you sure you want to resign?')) return;
       if (this.online) { Net.send({ type: 'resign' }); return; }
       C2Match.resign(this.M, this.mySeat, Date.now());
-      if (this.kind === 'three' && !this.M.over) { // let the bots finish it
+      if (this.kind !== 'classic' && !this.M.over) { // let the bots finish it
         while (!this.M.over) { const mv = C2AI.bestMoveMulti(this.M.s, 1); if (!mv) break; C2Match.play(this.M, mv, Date.now()); }
       }
       this.setSnap(C2Match.snapshot(this.M, Date.now()));
@@ -368,21 +370,21 @@
   class TurnScreen {
     constructor(main, kind) {
       this.kind = kind; this.main = main; this.botLvl = 3; this.color = 'w'; this.str = 2;
-      main.innerHTML = U.layout('', kind === 'three' ? 'b3' : '');
+      main.innerHTML = U.layout('', kind !== 'classic' ? 'b3' : '');
       this.board = new BoardView(U.$('#board'), {});
       this.showSetup();
     }
     destroy() { if (this.game) this.game.destroy(); if (this.game && this.game.online && !this.game.snap.over) Net.send({ type: 'resign' }); Net.send({ type: 'cancel' }); }
 
     preview() {
-      const s = this.kind === 'classic' ? C2.classicSetup() : C2.threeSetup();
+      const s = C2.setupFor(this.kind);
       const pal = SEAT_COL[this.kind];
       this.board.h = {};
       this.board.set({ w: s.w, h: s.h, sq: s.sq, vd: s.vd, rot: 0, colorOf: p => pal[p.o], coords: this.kind === 'classic' });
-      const names = this.kind === 'classic' ? ['You', 'Opponent'] : ['You', 'Opponent', 'Opponent'];
-      U.$('#pBot').className = 'pbar'; U.$('#pTop').className = 'pbar' + (this.kind === 'three' ? ' multi' : '');
+      const names = ['You'].concat(s.players.slice(1).map(() => 'Opponent'));
+      U.$('#pBot').className = 'pbar'; U.$('#pTop').className = 'pbar' + (this.kind !== 'classic' ? ' multi' : '');
       U.$('#pBot').innerHTML = '<div class="pl">' + U.avatar(pal[0]) + '<div class="pinfo"><div class="pn">' + U.esc(U.name()) + '</div></div></div>';
-      U.$('#pTop').innerHTML = names.slice(1).map((n, i) => '<div class="pl">' + U.avatar(pal[i + 1], 'K', this.kind === 'three' ? 34 : 40) + '<div class="pinfo"><div class="pn">' + n + '</div></div></div>').join('');
+      U.$('#pTop').innerHTML = names.slice(1).map((n, i) => '<div class="pl">' + U.avatar(pal[i + 1], 'K', this.kind !== 'classic' ? 34 : 40) + '<div class="pinfo"><div class="pn">' + n + '</div></div></div>').join('');
     }
 
     showSetup(tab) {
@@ -391,14 +393,14 @@
       this.tab = tab || this.tab || 'bots';
       this.preview();
       const panel = U.$('#panel');
-      const title = this.kind === 'classic' ? U.pc('K', P.classic[0], 30) + 'Play Chess2' : U.pc('N', P.three[0], 30) + 'Chess2 1v1v1';
+      const title = this.kind === 'classic' ? U.pc('K', P.classic[0], 30) + 'Play Chess2' : U.pc(this.kind === 'four' ? 'W' : 'N', SEAT_COL[this.kind][0], 30) + 'Chess2 ' + MODE_NAME[this.kind];
       panel.innerHTML = '<div class="ph">' + title + '</div><div class="tabs"><div class="tab' + (this.tab === 'bots' ? ' on' : '') + '" data-t="bots">🤖 Play Bots</div><div class="tab' + (this.tab === 'online' ? ' on' : '') + '" data-t="online">🌐 Play Online</div></div><div class="pbody" id="setup"></div>';
       panel.onclick = e => { const t = e.target.closest('[data-t]'); if (t) this.showSetup(t.dataset.t); };
       const body = U.$('#setup');
       if (this.tab === 'online') {
         this.flow = new OnlineFlow(this.kind, body, msg => this.startOnline(msg));
         this.flow.render();
-        if (this.kind === 'three') body.insertAdjacentHTML('afterbegin', Net.ok ? '<div class="muted">Three players, one board. Red moves, then Blue, then Green. Get checkmated or lose your king and you are out — last king standing wins. Empty seats are filled by bots.</div>' : '');
+        if (this.kind !== 'classic') body.insertAdjacentHTML('afterbegin', Net.ok ? '<div class="muted">' + (this.kind === 'four' ? 'Four' : 'Three') + ' players, one board. ' + ORDER[this.kind].replace('Red moves first, then', 'Red moves, then') + ' Get checkmated or lose your king and you are out — last king standing wins. Empty seats are filled by bots.</div>' : '');
         return;
       }
       this.flow = null;
@@ -408,9 +410,10 @@
           '<div class="lbl">I play as</div><div class="grid3">' + [['w', 'White'], ['r', 'Random'], ['b', 'Black']].map(([k, l]) => '<button class="chip' + (this.color === k ? ' on' : '') + '" data-c="' + k + '">' + l + '</button>').join('') + '</div>' +
           '<button class="btn green wide" data-go="1">Play</button>';
       } else {
-        body.innerHTML = '<div class="muted">You (Red) face two bot kingdoms on a 16×16 cross-shaped board. Checkmate a rival or capture their king to knock them out. Points are earned for every capture.</div>' +
+        const nb = this.kind === 'four' ? 3 : 2;
+        body.innerHTML = '<div class="muted">You (Red) face ' + (nb === 3 ? 'three' : 'two') + ' bot kingdoms on a 16×16 cross-shaped board. Checkmate a rival or capture their king to knock them out. Points are earned for every capture.</div>' +
           '<div class="lbl">Bot strength</div><div class="grid3">' + [[1, 'Easy'], [2, 'Medium'], [3, 'Hard']].map(([k, l]) => '<button class="chip' + (this.str === k ? ' on' : '') + '" data-s="' + k + '">' + l + '</button>').join('') + '</div>' +
-          '<button class="btn green wide" data-go="1">Play vs 2 Bots</button>';
+          '<button class="btn green wide" data-go="1">Play vs ' + nb + ' Bots</button>';
       }
       body.onclick = e => {
         const b = e.target.closest('[data-b]'); if (b) { this.botLvl = +b.dataset.b; this.showSetup(); return; }
@@ -433,7 +436,8 @@
       } else {
         me = 0;
         const names = ['Baron Tenfold', 'Lady Rookwell', 'Castellan', 'Old Grimm'].sort(() => Math.random() - 0.5);
-        seats = [{ name: U.name(), bot: 0, user: Acc.me ? Acc.me.name : null, av: Acc.me ? Acc.me.av : 0 }, { name: names[0], bot: cfg.str }, { name: names[1], bot: cfg.str }];
+        seats = [{ name: U.name(), bot: 0, user: Acc.me ? Acc.me.name : null, av: Acc.me ? Acc.me.av : 0 }];
+        for (let i = 0; i < (this.kind === 'four' ? 3 : 2); i++) seats.push({ name: names[i], bot: cfg.str });
       }
       const M = C2Match.create(this.kind, seats, null);
       this.game = new TurnGame(this, { kind: this.kind, online: false, mySeat: me, M, cfg });
@@ -465,4 +469,5 @@
 
   Screens.classic = main => new TurnScreen(main, 'classic');
   Screens.three = main => new TurnScreen(main, 'three');
+  Screens.four = main => new TurnScreen(main, 'four');
 })();

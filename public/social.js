@@ -14,6 +14,7 @@
     blitz: { label: 'Blitz', icon: s => ICON.blitz.replace(/SZ/g, s) },
     rapid: { label: 'Rapid', icon: s => ICON.rapid.replace(/SZ/g, s) },
     three: { label: '1v1v1', icon: s => U.pc('N', P.three[1], s) },
+    four: { label: '1v1v1v1', icon: s => U.pc('W', P.four[2], s) },
     br: { label: 'Battle Royale', icon: s => U.pc('W', P.br[4], s) }
   };
 
@@ -142,7 +143,7 @@
       if (editing) h += '<textarea id="descIn" maxlength="400" placeholder="Tell people about yourself…">' + U.esc(u.desc || '') + '</textarea><div class="row"><button class="btn green sm" data-a="savedesc">Save</button><button class="btn sm" data-a="cancel">Cancel</button></div>';
       else h += '<p class="desc">' + (u.desc ? U.esc(u.desc).replace(/\n/g, '<br>') : '<span class="muted">' + (mine ? 'No description yet.' : 'This player hasn\'t written a description.') + '</span>') + '</p>' + (mine ? '<button class="btn sm" data-a="edit">✎ Edit description</button>' : '');
       h += '</div></div><div class="sec-title">Ratings</div><div class="ratings">' +
-        ['bullet', 'blitz', 'rapid', 'three', 'br'].map(k => '<div class="rcard">' + CAT[k].icon(28) + '<div><small>' + CAT[k].label + '</small><b>' + u.ratings[k] + '</b></div></div>').join('') + '</div>';
+        ['bullet', 'blitz', 'rapid', 'three', 'four', 'br'].map(k => '<div class="rcard">' + CAT[k].icon(28) + '<div><small>' + CAT[k].label + '</small><b>' + u.ratings[k] + '</b></div></div>').join('') + '</div>';
       h += '<div class="sec-title">Game History</div>';
       if (!data.games.length) h += '<div class="box muted">No games yet.' + (mine ? ' Play online or against the bots while logged in and your games will appear here.' : '') + '</div>';
       else {
@@ -181,7 +182,7 @@
     let g = null, k = 0, positions = [], board = null, dead = false;
     const keyH = e => { if (!g) return; if (e.key === 'ArrowLeft') go(k - 1); else if (e.key === 'ArrowRight') go(k + 1); else if (e.key === 'ArrowUp') go(0); else if (e.key === 'ArrowDown') go(positions.length - 1); };
     const go = n => { const prev = k; k = Math.max(0, Math.min(positions.length - 1, n)); draw(k === prev + 1); };
-    const pal = () => g.kind === 'classic' ? P.classic : P.three;
+    const pal = () => g.kind === 'classic' ? P.classic : g.kind === 'four' ? P.four : P.three;
     const draw = slide => {
       const s = positions[k], m = k > 0 ? g.moves[k - 1] : null;
       board.set({ w: s.w, h: s.h, sq: s.sq, vd: s.vd, rot: 0, colorOf: p => pal()[p.o], coords: g.kind === 'classic', last: m ? { f: m.f, t: m.t } : null, anim: slide && m ? [{ f: m.f, t: m.t }] : null });
@@ -196,7 +197,7 @@
         if (!r.ok) throw new Error(j.err);
         if (dead) return;
         g = j.game;
-        let s = g.kind === 'classic' ? C2.classicSetup() : C2.threeSetup(); positions = [C2.clone(s)];
+        let s = C2.setupFor(g.kind); positions = [C2.clone(s)];
         for (const mv of g.moves) { const lm = C2.legalMoves(s).find(x => x.f === mv.f && x.t === mv.t && (x.promo || null) === (mv.promo || null)) || C2.pseudoMoves(s, s.turn).find(x => x.f === mv.f && x.t === mv.t); if (!lm) break; C2.make(s, lm); positions.push(C2.clone(s)); }
         k = positions.length - 1;
         const who = g.players.map((p, i) => '<div class="prow">' + U.avatar(pal()[i] || P.classic[0], 'K', 28) + '<b>' + (p.user ? '<a href="#profile/' + encodeURIComponent(p.user) + '">' + U.esc(p.name) + '</a>' : U.esc(p.name)) + '</b>' + (p.before != null && g.rated ? ' <small class="muted">' + p.before + ' → ' + p.after + '</small>' : '') + '</div>').join('');

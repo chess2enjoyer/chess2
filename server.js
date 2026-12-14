@@ -89,7 +89,7 @@ async function api(req, res) {
   if (p === '/api/botgame' && M === 'POST') { // offline games vs bots go into your history (unrated)
     if (!me) return json(res, 401, { err: 'Log in first.' });
     const b = await body(req, 200000);
-    if (!['classic', 'three', 'br'].includes(b.kind) || !Array.isArray(b.players) || b.players.length > 8) return json(res, 400, { err: 'Bad game.' });
+    if (!['classic', 'three', 'four', 'br'].includes(b.kind) || !Array.isArray(b.players) || b.players.length > 8) return json(res, 400, { err: 'Bad game.' });
     const mine = b.players.findIndex(x => x && x.me);
     if (mine < 0) return json(res, 400, { err: 'Bad game.' });
     const players = b.players.map((x, i) => ({ name: i === mine ? me.name : String(x.name || 'Bot').slice(0, 30), user: i === mine ? me.lname : null, bot: i !== mine, place: Number(x.place) || 2 }));
@@ -159,8 +159,8 @@ function send(c, obj) { if (c && c.sock) rawSend(c, Buffer.from(JSON.stringify(o
 const rooms = new Map();
 const classicQueue = new Map(); // tcKey -> client
 const BOT_NAMES = ['Thane Gregor', 'Wyvernia', 'Squire Ned', 'Lady Rookwell', 'Bishop Ambrose', 'Sir Pawnsalot', 'Knightshade', 'Queen Decima', 'Castellan', 'Old Grimm', 'Baron Tenfold'];
-const CAPS = { classic: 2, three: 3, br: 8 };
-const LOBBY_WAIT = { three: 30000, br: 25000 };
+const CAPS = { classic: 2, three: 3, four: 4, br: 8 };
+const LOBBY_WAIT = { three: 30000, four: 30000, br: 25000 };
 
 function code() { let s; do { s = Math.random().toString(36).slice(2, 7).toUpperCase(); } while (rooms.has(s)); return s; }
 function botName(room) {
@@ -195,7 +195,7 @@ function joinRoom(c, r) {
 }
 
 function catOf(r) { return r.kind === 'classic' ? Acc.category(r.tc) : r.kind; }
-function fillBots(r) { while (r.seats.length < CAPS[r.kind]) r.seats.push({ name: botName(r), conn: null, bot: r.kind === 'three' ? 2 : 1 }); }
+function fillBots(r) { while (r.seats.length < CAPS[r.kind]) r.seats.push({ name: botName(r), conn: null, bot: r.kind === 'three' || r.kind === 'four' ? 2 : 1 }); }
 
 function startRoom(r) {
   if (r.started) return;
@@ -274,7 +274,7 @@ function leave(c) {
   seat.conn = null; seat.name += ' (left)';
   if (r.kind === 'br') BR.resign(r.br, idx);
   else if (r.match && !r.match.over) {
-    if (r.kind === 'three') seat.bot = 2; // a bot takes over the seat
+    if (r.kind === 'three' || r.kind === 'four') seat.bot = 2; // a bot takes over the seat
     Match.resign(r.match, idx, Date.now()); afterMove(r);
   }
   if (!members(r).length) { clearInterval(r.timer); rooms.delete(r.code); }
@@ -325,9 +325,9 @@ function onMessage(c, msg) {
           r.seats.push(seatOf(other, Acc.category(tc)), seatOf(c, Acc.category(tc)));
           other.room = r; c.room = r; startRoom(r);
         } else { classicQueue.set(key, c); send(c, { type: 'queued', kind: 'classic' }); }
-      } else if (msg.kind === 'three' || msg.kind === 'br') {
+      } else if (msg.kind === 'three' || msg.kind === 'four' || msg.kind === 'br') {
         let r = [...rooms.values()].find(x => x.kind === msg.kind && !x.priv && !x.started && x.seats.length < CAPS[x.kind]);
-        if (!r) r = newRoom(msg.kind, { tc: msg.kind === 'three' ? { base: 300000, inc: 3000 } : null });
+        if (!r) r = newRoom(msg.kind, { tc: msg.kind === 'three' || msg.kind === 'four' ? { base: 300000, inc: 3000 } : null });
         joinRoom(c, r);
       }
       break;
@@ -335,7 +335,7 @@ function onMessage(c, msg) {
     case 'cancel': for (const [k, q] of classicQueue) if (q === c) classicQueue.delete(k); leave(c); send(c, { type: 'left' }); break;
     case 'create': {
       leave(c);
-      const kind = ['classic', 'three', 'br'].includes(msg.kind) ? msg.kind : 'classic';
+      const kind = ['classic', 'three', 'four', 'br'].includes(msg.kind) ? msg.kind : 'classic';
       const r = newRoom(kind, { priv: true, tc: msg.tc || (kind === 'br' ? null : { base: 600000, inc: 0 }) });
       joinRoom(c, r);
       break;

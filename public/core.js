@@ -158,7 +158,7 @@
   };
 
   // ---------------- online lobby flow ----------------
-  const KIND_LABEL = { classic: 'Classic', three: '1v1v1', br: 'Battle Royale' };
+  const KIND_LABEL = { classic: 'Classic', three: '1v1v1', four: '1v1v1v1', br: 'Battle Royale' };
   class OnlineFlow {
     constructor(kind, el, onStart) { this.kind = kind; this.el = el; this.onStart = onStart; this.tc = U.TCS[3]; this.state = 'menu'; }
     render() {
@@ -204,7 +204,7 @@
         if (act === 'startNow') Net.send({ type: 'startNow' });
       };
     }
-    seatCol(i) { return this.kind === 'classic' ? P.classic[i] : this.kind === 'three' ? P.three[i] : P.br[i % 8]; }
+    seatCol(i) { return this.kind === 'classic' ? P.classic[i] : this.kind === 'three' ? P.three[i] : this.kind === 'four' ? P.four[i] : P.br[i % 8]; }
     // returns true if the message was handled
     onNet(msg) {
       if (msg.type === 'queued') { this.state = 'searching'; this.render(); return true; }

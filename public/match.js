@@ -1,17 +1,17 @@
-/* Chess2 turn-based match (Classic 1v1 and 1v1v1): clocks, results, eliminations. Shared by client and server. */
+/* Chess2 turn-based match (Classic 1v1, 1v1v1 and 1v1v1v1): clocks, results, eliminations. Shared by client and server. */
 (function (root, factory) {
   const m = factory(typeof module === 'object' && module.exports ? require('./engine.js') : root.C2);
   if (typeof module === 'object' && module.exports) module.exports = m; else root.C2Match = m;
 })(typeof self !== 'undefined' ? self : this, function (C2) {
   'use strict';
-  const SEAT_NAMES = { classic: ['White', 'Black'], three: ['Red', 'Blue', 'Green'] };
+  const SEAT_NAMES = { classic: ['White', 'Black'], three: ['Red', 'Blue', 'Green'], four: ['Red', 'Blue', 'Yellow', 'Green'] };
 
   function create(kind, seats, tc) {
-    const s = kind === 'classic' ? C2.classicSetup() : C2.threeSetup();
+    const s = C2.setupFor(kind);
     const M = {
       kind, s, seats, tc: tc || null,
       clocks: tc ? seats.map(() => tc.base) : null, turnStart: null,
-      sans: [], moves: [], reps: {}, over: null, last: null, events: [], plyLimit: kind === 'three' ? 450 : 1e9
+      sans: [], moves: [], reps: {}, over: null, last: null, events: [], plyLimit: kind === 'three' ? 450 : kind === 'four' ? 600 : 1e9
     };
     M.reps[C2.posKey(s)] = 1;
     return M;
@@ -32,7 +32,7 @@
       return;
     }
     // 1v1v1: eliminate players with no legal moves, last one standing wins
-    for (let guard = 0; guard < 4; guard++) {
+    for (let guard = 0; guard < 5; guard++) {
       const alive = s.players.map((p, i) => p.alive ? i : -1).filter(i => i >= 0);
       if (alive.length <= 1) { finish(M, alive.length ? alive[0] : -1, 'last king standing'); return; }
       const o = s.turn;
@@ -65,8 +65,8 @@
     M.sans.push(san); M.moves.push({ f: lm.f, t: lm.t, promo: lm.promo, ep: lm.ep, dbl: lm.dbl, castle: lm.castle });
     M.last = { f: lm.f, t: lm.t };
     const k = C2.posKey(s); M.reps[k] = (M.reps[k] || 0) + 1;
-    if (M.kind === 'three') s.players.forEach((p, i) => { if (before[i] && !p.alive) M.events.push(seatName(M, o) + ' captured the ' + seatName(M, i) + ' king!'); });
-    if (M.clocks && (M.kind === 'three' || s.ply >= 1)) M.turnStart = now;
+    if (M.kind !== 'classic') s.players.forEach((p, i) => { if (before[i] && !p.alive) M.events.push(seatName(M, o) + ' captured the ' + seatName(M, i) + ' king!'); });
+    if (M.clocks && (M.kind !== 'classic' || s.ply >= 1)) M.turnStart = now;
     check(M, now);
     return { ok: true, move: lm, san };
   }
