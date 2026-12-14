@@ -96,16 +96,20 @@
       case 'K': {
         for (const d of KING8) pushLeap(d[0], d[1], true, true);
         if (s.rules.castling && !p.mv && !attacked(s, i, o)) {
+          // castle along this army's own back rank (perpendicular to its pawn direction)
+          const pl = s.players[o], ax = pl && pl.fwd[0] !== 0 ? 0 : 1, ay = 1 - ax;
           for (const dir of [1, -1]) {
-            let rx = x + dir, clear = true, rook = -1;
-            while (inB(s, rx, y)) {
-              const q = sq[y * w + rx];
-              if (q) { if (q.t === 'R' && q.o === o && !q.mv) rook = y * w + rx; else clear = false; break; }
-              rx += dir;
+            const dx = ax * dir, dy = ay * dir;
+            let rx = x + dx, ry = y + dy, clear = true, rook = -1, n = 1;
+            while (inB(s, rx, ry)) {
+              const q = sq[ry * w + rx];
+              if (q) { if (q.t === 'R' && q.o === o && !q.mv) rook = ry * w + rx; else clear = false; break; }
+              rx += dx; ry += dy; n++;
             }
-            if (!clear || rook < 0 || Math.abs(rx - x) < 3) continue;
-            if (attacked(s, y * w + x + dir, o) || attacked(s, y * w + x + 2 * dir, o)) continue;
-            out.push({ f: i, t: y * w + x + 2 * dir, castle: { rf: rook, rt: y * w + x + dir } });
+            if (!clear || rook < 0 || n < 3) continue;
+            const s1 = (y + dy) * w + x + dx, s2 = (y + 2 * dy) * w + x + 2 * dx;
+            if (attacked(s, s1, o) || attacked(s, s2, o)) continue;
+            out.push({ f: i, t: s2, castle: { rf: rook, rt: s1, short: n <= 4 } });
           }
         }
         break;
@@ -242,7 +246,7 @@
   // Standard-ish algebraic notation
   function san(s, m) {
     const p = s.sq[m.f]; if (!p) return '?';
-    if (m.castle) return (m.t % s.w) > (m.f % s.w) ? 'O-O' : 'O-O-O';
+    if (m.castle) return m.castle.short ? 'O-O' : 'O-O-O';
     const cap = m.ep != null || !!s.sq[m.t];
     let str = '';
     if (p.t === 'P') { str = cap ? FILES[m.f % s.w] + 'x' : ''; }
@@ -302,7 +306,7 @@
   // 1v1v1: 16x16 cross board (3x3 corners removed). South, West, East armies.
   function threeSetup() {
     const W = 16, L = W - 1;
-    const s = createState({ w: W, h: W, players: [{ fwd: [0, -1] }, { fwd: [1, 0] }, { fwd: [-1, 0] }], rules: { check: true, kingCapture: true } });
+    const s = createState({ w: W, h: W, players: [{ fwd: [0, -1] }, { fwd: [1, 0] }, { fwd: [-1, 0] }], rules: { check: true, kingCapture: true, castling: true } });
     for (let y = 0; y < W; y++) for (let x = 0; x < W; x++) if ((x < 3 || x > L - 3) && (y < 3 || y > L - 3)) s.vd[y * W + x] = 1;
     for (let k = 0; k < 10; k++) {
       s.sq[L * W + 3 + k] = { t: BACK[k], o: 0, mv: false }; s.sq[(L - 1) * W + 3 + k] = { t: 'P', o: 0, mv: false };

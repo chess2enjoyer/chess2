@@ -7,14 +7,16 @@
     constructor(main) {
       this.main = main; this.nBots = 5; this.tab = 'bots';
       main.innerHTML = U.layout('');
-      this.board = new BoardView(U.$('#board'), { onSelect: i => { this.sel = i; this.render(); }, onMove: (f, t, d) => this.move(f, t, d) });
+      this.pre = new Map(); // premoves: piece square -> queued move, fired when that piece's cooldown ends
+      this.board = new BoardView(U.$('#board'), { onSelect: i => { this.sel = i; this.render(); }, onMove: (f, t, d) => this.move(f, t, d), onCancelPre: () => this.cancelPre() });
+      this.keyH = e => { if (e.key === 'Escape' && this.cancelPre()) e.preventDefault(); }; window.addEventListener('keydown', this.keyH);
       this.showAna = localStorage.getItem('c2ana') !== '0';
       this.setup();
     }
-    destroy() { C2Review.UI.unmountBar(); clearInterval(this.loop); if (this.online && this.s && this.s.phase !== 'over') Net.send({ type: 'resign' }); Net.send({ type: 'cancel' }); }
+    destroy() { window.removeEventListener('keydown', this.keyH); C2Review.UI.unmountBar(); clearInterval(this.loop); if (this.online && this.s && this.s.phase !== 'over') Net.send({ type: 'resign' }); Net.send({ type: 'cancel' }); }
 
     setup(tab) {
-      clearInterval(this.loop); this.s = null; this.online = false; this.seat = 0;
+      clearInterval(this.loop); this.s = null; this.online = false; this.seat = 0; this.pre.clear();
       U.closeModal(U.$('#holder'));
       C2Review.UI.unmountBar();
       this.tab = tab || this.tab;
@@ -57,7 +59,7 @@
     }
 
     gamePanel() {
-      this.rater = new C2Review.LiveRater(); this.rate = null; this.barAt = 0;
+      this.rater = new C2Review.LiveRater(); this.rate = null; this.barAt = 0; this.pre.clear();
       C2Review.UI.mountBar(); C2Review.UI.show(this.showAna);
       const panel = U.$('#panel');
       panel.innerHTML = '<div class="ph">' + U.pc('W', P.br[4], 30) + 'Battle Royale</div><div class="pbody">' +
@@ -79,6 +81,7 @@
 
     afterUpdate(beforeLast) {
       const s = this.s; if (!s) return;
+      this.firePre();
       const nl = s.last.length ? s.last[s.last.length - 1] : null;
       let anim = null;
       if (nl && nl !== beforeLast && (!beforeLast || nl.at !== beforeLast.at || nl.t !== beforeLast.t)) {
@@ -102,14 +105,16 @@
       if (this.sel != null && alive) for (const m of C2.pieceMoves(s, this.sel, [])) targets.set(m.t, s.sq[m.t] ? 'cap' : 'move');
       const nz = C2BR.nextZone(s), w = s.w;
       const lastMine = s.last.filter(l => l.o === me).slice(-1)[0];
+      const marks = {}; const k = s.kings[me]; if (k >= 0 && alive && C2.attacked(s, k, me)) marks[k] = 'check';
+      for (const q of this.pre.values()) { marks[q.f] = 'pre'; marks[q.t] = 'pre'; }
       this.board.set({
         w: s.w, h: s.h, sq: s.sq, vd: s.vd, rot: 0, colorOf: p => P.br[p.o % 8], sel: this.sel, targets, anim,
         last: lastMine && t - lastMine.at < 1500 ? lastMine : null,
         extra: i => { const x = i % w, y = (i / w) | 0; return !C2BR.inRect(s.zone, x, y) ? 'storm' : !C2BR.inRect(nz, x, y) && s.phase === 'play' ? 'warn' : ''; },
         overlay: i => s.crates.includes(i) ? '<div class="crate"></div>' : '',
         cooldown: i => { const p = s.sq[i]; if (!p || p.o !== me || !p.rd) return 0; return Math.max(0, Math.min(1, (p.rd - t) / C2BR.CD[p.t])); },
-        marks: (() => { const m = {}; const k = s.kings[me]; if (k >= 0 && alive && C2.attacked(s, k, me)) m[k] = 'check'; return m; })(),
-        pickable: i => alive && s.phase === 'play' && s.sq[i] && s.sq[i].o === me
+        marks,
+        pickable: i => alive && s.phase !== 'over' && s.sq[i] && s.sq[i].o === me
       });
       // badge on your last move for a few seconds, while that piece is still there
       const r = this.rate, showR = r && this.showAna && performance.now() - r.at < 3000 && s.sq[r.t] && s.sq[r.t].o === me;
@@ -145,16 +150,39 @@
     }
 
     move(f, t, dragged) {
-      const s = this.s; if (!s || s.phase !== 'play') return;
+      const s = this.s; if (!s || s.phase === 'over' || !s.players[this.seat].alive) return;
       const p = s.sq[f];
-      if (p && p.rd > this.nowT()) { U.toast('That piece is still recharging'); Sound.play('bad'); return; }
-      if (!C2.pieceMoves(s, f, []).some(m => m.t === t)) return;
+      if (!p || p.o !== this.seat || !C2.pieceMoves(s, f, []).some(m => m.t === t)) { this.sel = null; this.render(); return; }
+      // piece still recharging (or the battle hasn't started): premove it, it goes the moment it's ready
+      if (s.phase !== 'play' || p.rd > this.nowT()) { this.pre.set(f, { f, t }); this.sel = null; this.dragged = !!dragged; Sound.play('move'); this.render(); return; }
+      this.pre.delete(f);
       this.dragged = !!dragged; this.sel = null;
       const nt = this.nowT(), c = this.rater.rate(s, this.seat, { f, t }, { material: true, filter: (x, m) => !(x.sq[m.f].rd > nt) });
       if (c) { c.at = performance.now(); this.rate = c; }
       if (this.online) { Net.send({ type: 'brmove', f, t }); return; }
       const before = s.last[s.last.length - 1];
       if (C2BR.tryMove(s, this.seat, f, t)) this.afterUpdate(before);
+    }
+
+    cancelPre() { if (!this.pre.size) return false; this.pre.clear(); this.sel = null; this.render(); return true; }
+    // play every queued premove whose piece has finished recharging
+    firePre() {
+      const s = this.s; if (!s || !this.pre.size) return;
+      if (s.phase === 'over' || !s.players[this.seat].alive) { this.pre.clear(); return; }
+      if (s.phase !== 'play') return;
+      const now = this.nowT() - (this.online ? 60 : 0); // online: small margin so the server agrees it's ready
+      for (const [f, q] of [...this.pre]) {
+        const p = s.sq[f];
+        if (!p || p.o !== this.seat) { this.pre.delete(f); continue; }  // piece was captured or moved
+        if (p.rd > now) continue;
+        this.pre.delete(f);
+        if (!C2.pieceMoves(s, f, []).some(m => m.t === q.t)) { Sound.play('bad'); continue; }
+        const c = this.rater.rate(s, this.seat, { f, t: q.t }, { material: true, filter: (x, m) => !(x.sq[m.f].rd > now) });
+        if (c) { c.at = performance.now(); this.rate = c; }
+        this.dragged = false;
+        if (this.online) Net.send({ type: 'brmove', f, t: q.t });
+        else if (!C2BR.tryMove(s, this.seat, f, q.t)) Sound.play('bad');
+      }
     }
 
     over() {

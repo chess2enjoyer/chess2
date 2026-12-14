@@ -78,6 +78,7 @@
       for (const m of this.pre) {
         const p = v.sq[m.f]; if (!p) continue;
         v.sq[m.t] = m.promo ? Object.assign({}, p, { t: m.promo }) : p; v.sq[m.f] = null;
+        if (m.castle) { const r = v.sq[m.castle.rf]; v.sq[m.castle.rf] = null; if (r) v.sq[m.castle.rt] = r; }
         if (p.t === 'K') v.kings[p.o] = m.t;
       }
       v.turn = this.mySeat;
@@ -89,7 +90,8 @@
       const fake = C2.pieceMoves(v, f, []).filter(m => m.t === t);
       if (!fake.length && !this.pawnDiag(v, f).includes(t)) return;
       const promo = p.t === 'P' && (fake.some(m => m.promo) || this.reachesEnd(v, p, t)) ? 'Q' : null;
-      this.pre.push({ f, t, promo });
+      const cm = fake.find(m => m.castle);
+      this.pre.push({ f, t, promo, castle: cm ? cm.castle : null });
       this.sel = null; Sound.play('move'); this.update();
     }
     // a pawn may be premoved diagonally onto an empty square, expecting something to capture there
