@@ -177,6 +177,7 @@
 
     down(e) {
       if (!this.m) return;
+      if (e.button === 2 && this.h.onRight) { const i = this.sqAt(e); if (i >= 0) this.h.onRight(i); e.preventDefault(); return; } // sandbox editor: remove
       if (e.button === 2) {
         // right-click cancels queued premoves first (like chess.com); otherwise it draws
         if (this.h.onCancelPre && this.h.onCancelPre()) { e.preventDefault(); return; }
@@ -203,12 +204,14 @@
       const i = this.sqAt(e); if (i < 0) return;
       const m = this.m;
       if (m.sel != null && m.targets && m.targets.has(i)) { this.h.onMove && this.h.onMove(m.sel, i); return; }
+      if (m.free && m.sel != null && i !== m.sel && !(m.pickable && m.pickable(i))) { this.h.onMove && this.h.onMove(m.sel, i); return; } // editor: put it anywhere
       if (m.pickable && m.pickable(i)) {
         const wasSel = m.sel === i;
         this.h.onSelect && this.h.onSelect(i);
         const r = this.el.getBoundingClientRect(), { v } = this.dims();
         this.drag = { from: i, wasSel, x: e.clientX, y: e.clientY, moved: false, size: r.width / v.cols };
       } else {
+        if (this.h.onTap) { this.h.onTap(i); return; } // editor tools (place / erase)
         this.h.onSelect && this.h.onSelect(null);
         if (this.h.onPan) this.drag = { pan: true, x: e.clientX, y: e.clientY, acc: [0, 0] };
         else return;
@@ -250,6 +253,7 @@
       const i = this.sqAt(e);
       if (d.moved) {
         if (i >= 0 && i !== d.from && this.m.targets && this.m.targets.has(i)) { this.h.onMove && this.h.onMove(d.from, i, true); return; }
+        if (this.m.free && i !== d.from) { this.h.onMove && this.h.onMove(d.from, i, true); return; } // editor: anywhere, or off the board (-1) to remove
         const src = this.el.querySelector('[data-i="' + d.from + '"]');
         if (src) { const r = src.getBoundingClientRect(); this.snapBack = { i: d.from, dx: e.clientX - (r.left + r.width / 2), dy: e.clientY - (r.top + r.height / 2) }; }
         this.render();

@@ -123,7 +123,7 @@ async function recordGame(g) {
   const rec = {
     id, kind: g.kind, cat, tc: g.tc || null, at: Date.now(), result: g.result || '', reason: g.reason || '', rated: !!g.rated,
     players: g.players.map((p, i) => ({ name: p.name, user: p.user || null, bot: !!p.bot, place: p.place, before: users[i] ? before[i] : null, after: users[i] ? after[i] : null })),
-    moves: g.moves || null, sans: g.sans || null
+    moves: g.moves || null, sans: g.sans || null, start: g.start || null
   };
   if (rec.moves) store.set('game:' + id, rec);
   const summary = Object.assign({}, rec, { moves: undefined, sans: undefined, n: rec.sans ? rec.sans.length : 0, replay: !!rec.moves });

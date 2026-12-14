@@ -141,7 +141,7 @@
       for (let k = 0; k < this.moves.length; k++) {
         if (this.cls[k]) continue;
         if (!this.ana[k]) break;               // classify strictly in order (Book and Miss depend on earlier moves)
-        let inBook = true;
+        let inBook = !this.noBook;
         for (let j = 0; j < k; j++) if (!this.cls[j] || (this.cls[j].cls !== 'book' && this.cls[j].cls !== 'forced')) { inBook = false; break; }
         let prevMove = null;
         if (k > 0) { const pm = this.moves[k - 1], pp = this.positions[k - 1]; prevMove = { t: pm.t, capture: !!pp.sq[pm.t] || pm.ep != null }; }

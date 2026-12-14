@@ -375,3 +375,16 @@ body.chat-open #chatDock { display: flex; } body.chat-open #chatBtn { display: n
 .footrow { display: flex; align-items: center; justify-content: space-between; gap: 6px; }
 #muteBtn { background: none; border: 0; padding: 2px 4px; font-size: 15px; border-radius: 4px; opacity: .8; }
 #muteBtn:hover { background: #1d1c1a; opacity: 1; } #muteBtn.off { opacity: .5; }
+
+/* ---------- sandbox ---------- */
+.sbtabs .tab { padding: 11px 4px; font-size: 13px; }
+.sbpal { display: grid; grid-template-columns: repeat(8, 1fr); gap: 4px; }
+.tool { border: 2px solid transparent; background: #3c3a37; color: #fff; border-radius: 6px; padding: 4px 0; font-weight: 700; display: flex; align-items: center; justify-content: center; min-height: 40px; }
+.tool .pc { position: static !important; display: block; }
+.tool:hover { background: #45433f; } .tool.on { border-color: var(--green); background: #45433f; }
+.grid2 .tool { min-height: 36px; font-size: 14px; }
+.codebox input { flex: 1; min-width: 0; font-family: Consolas, monospace; font-size: 12px; text-transform: none !important; letter-spacing: 0 !important; font-weight: 400 !important; }
+.okmsg { background: #2b3d1f; color: var(--green-h); padding: 8px 10px; border-radius: 6px; font-size: 13px; }
+.grid3 .btn.sm { padding: 8px 4px; font-size: 13px; box-shadow: 0 3px 0 #1f1e1c; }
+.sbpal .tool { background: #ebecd0; } .sbpal .tool:nth-child(n+9) { background: #c9caa8; }
+.sbpal .tool:hover { filter: brightness(1.06); } .sbpal .tool.on { border-color: var(--green); box-shadow: 0 0 0 2px var(--green) inset; }

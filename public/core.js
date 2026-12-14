@@ -176,8 +176,9 @@
           const s = r.seats[i];
           seats += '<div class="prow">' + (s ? U.avatarFor(s, this.seatCol(i), 'K', 30) + '<b>' + U.profileLink(s, U.esc(s.name)) + '</b>' + (s.rating ? ' <small class="muted">' + s.rating + '</small>' : '') : '<div class="av" style="width:30px;height:30px;background:#2a2926"></div><span class="muted">Waiting for player…</span>') + '</div>';
         }
-        el.innerHTML = '<div class="big-status">' + KIND_LABEL[r.kind] + ' lobby<div class="sub">' + r.seats.length + ' / ' + cap + ' players' +
+        el.innerHTML = '<div class="big-status">' + (r.start ? 'Sandbox 1v1' : KIND_LABEL[r.kind]) + ' lobby<div class="sub">' + r.seats.length + ' / ' + cap + ' players' +
           (r.startsIn != null ? ' · starts in ' + Math.ceil(r.startsIn / 1000) + 's (empty seats become bots)' : '') + '</div></div>' +
+          (r.start ? '<div class="muted">♟ Starts from a Sandbox position.</div>' : '') +
           (r.priv ? '<div class="lbl">Invite code — share it with friends</div><div class="code">' + r.code + '</div>' : '') +
           '<div class="plist">' + seats + '</div>' +
           (this.host && r.kind !== 'classic' ? '<button class="btn green sm wide" data-a="startNow">Start now' + (r.seats.length < cap ? ' (fill with bots)' : '') + '</button>' : '') +
@@ -185,6 +186,11 @@
           '<button class="btn wide" data-a="cancel">Leave lobby</button>';
       } else {
         const tcBtn = i => { const t = U.TCS[i]; return '<button class="chip' + (t === this.tc ? ' on' : '') + '" data-tc="' + i + '">' + t.label + '</button>'; };
+        if (this.privOnly) { // Sandbox 1v1: private games with a code only
+          el.innerHTML = '<div class="lbl">Time control</div><div class="grid3">' + U.TCS.map((t, i) => tcBtn(i)).join('') + '</div>' +
+            '<button class="btn green wide" data-a="create">Create game with a code</button>' +
+            '<div class="lbl">Got a code from a friend?</div><div class="row joinrow"><input id="joinCode" placeholder="CODE" maxlength="5"><button class="btn" data-a="join">Join</button></div>';
+        } else
         el.innerHTML = (this.kind === 'classic' ? '<div class="tcmain">' + [0, 2, 3].map(i => { const t = U.TCS[i], c = U.CAT[t.cat];
             return '<button class="tcbig' + (t === this.tc ? ' on' : '') + '" data-tc="' + i + '">' + c.icon(26) + '<b>' + c.label + '</b><span>' + t.label + '</span>' + (Acc.me ? '<small>' + Acc.me.ratings[t.cat] + '</small>' : '') + '</button>'; }).join('') + '</div>' +
           '<div class="grid3 tcmore">' + [1, 4, 5].map(tcBtn).join('') + '</div>' : '') +
@@ -198,7 +204,7 @@
         const a = e.target.closest('[data-a]'); if (!a) return;
         const act = a.dataset.a;
         if (act === 'quick') { Net.send({ type: 'queue', kind: this.kind, tc: this.kind === 'classic' ? { base: this.tc.base, inc: this.tc.inc } : null }); if (this.kind === 'classic') { this.state = 'searching'; this.render(); } }
-        if (act === 'create') Net.send({ type: 'create', kind: this.kind, tc: this.kind === 'classic' ? { base: this.tc.base, inc: this.tc.inc } : undefined });
+        if (act === 'create') Net.send({ type: 'create', kind: this.kind, tc: this.kind === 'classic' ? { base: this.tc.base, inc: this.tc.inc } : undefined, pos: this.pos ? this.pos() : undefined });
         if (act === 'join') { const c = U.$('#joinCode', el).value.trim(); if (c) Net.send({ type: 'join', code: c }); }
         if (act === 'cancel') { Net.send({ type: 'cancel' }); this.state = 'menu'; this.render(); }
         if (act === 'startNow') Net.send({ type: 'startNow' });

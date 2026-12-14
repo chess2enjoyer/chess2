@@ -197,7 +197,7 @@
         if (!r.ok) throw new Error(j.err);
         if (dead) return;
         g = j.game;
-        let s = C2.setupFor(g.kind); positions = [C2.clone(s)];
+        let s = g.start ? C2.decodePos(g.start) : C2.setupFor(g.kind); positions = [C2.clone(s)];
         for (const mv of g.moves) { const lm = C2.legalMoves(s).find(x => x.f === mv.f && x.t === mv.t && (x.promo || null) === (mv.promo || null)) || C2.pseudoMoves(s, s.turn).find(x => x.f === mv.f && x.t === mv.t); if (!lm) break; C2.make(s, lm); positions.push(C2.clone(s)); }
         k = positions.length - 1;
         const who = g.players.map((p, i) => '<div class="prow">' + U.avatar(pal()[i] || P.classic[0], 'K', 28) + '<b>' + (p.user ? '<a href="#profile/' + encodeURIComponent(p.user) + '">' + U.esc(p.name) + '</a>' : U.esc(p.name)) + '</b>' + (p.before != null && g.rated ? ' <small class="muted">' + p.before + ' → ' + p.after + '</small>' : '') + '</div>').join('');

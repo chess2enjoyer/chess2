@@ -331,6 +331,65 @@
     computeKings(s);
     return s;
   }
+  // ---------- Sandbox position codes (10x10, FEN-style) ----------
+  // ranks top to bottom separated by "/", White = UPPERCASE, Black = lowercase, digits = empty squares, then " w" or " b".
+  // e.g. the start position: rnbtqkwbnr/pppppppppp/10/10/10/10/10/10/PPPPPPPPPP/RNBTQKWBNR w
+  const PIECE_CH = 'KQRBNPTW';
+  function encodePos(s) {
+    const rows = [];
+    for (let y = 0; y < 10; y++) {
+      let r = '', e = 0;
+      for (let x = 0; x < 10; x++) {
+        const p = s.sq[y * 10 + x];
+        if (!p) { e++; continue; }
+        if (e) { r += e; e = 0; }
+        r += p.o === 0 ? p.t : p.t.toLowerCase();
+      }
+      if (e) r += e;
+      rows.push(r);
+    }
+    return rows.join('/') + ' ' + (s.turn === 1 ? 'b' : 'w');
+  }
+  // returns a playable state, or null if the code can't be read
+  function decodePos(code) {
+    if (typeof code !== 'string' || code.length > 200) return null;
+    const parts = code.trim().split(/\s+/), rows = parts[0].split('/');
+    if (rows.length !== 10) return null;
+    const s = createState({ w: 10, h: 10, players: [{ fwd: [0, -1] }, { fwd: [0, 1] }], rules: { check: true, castling: true } });
+    for (let y = 0; y < 10; y++) {
+      let x = 0; const r = rows[y];
+      for (let i = 0; i < r.length; i++) {
+        const ch = r[i];
+        if (ch >= '0' && ch <= '9') { let n = ch; while (i + 1 < r.length && r[i + 1] >= '0' && r[i + 1] <= '9') n += r[++i]; x += +n; continue; }
+        const t = ch.toUpperCase(); if (PIECE_CH.indexOf(t) < 0 || x > 9) return null;
+        const o = ch === t ? 0 : 1;
+        s.sq[y * 10 + x] = { t, o, mv: true }; x++;
+      }
+      if (x !== 10) return null;
+    }
+    // pieces still on their starting squares count as unmoved (pawn double steps, castling)
+    for (let x = 0; x < 10; x++) {
+      for (const [o, back, pawn] of [[0, 9, 8], [1, 0, 1]]) {
+        const b = s.sq[back * 10 + x], p = s.sq[pawn * 10 + x];
+        if (b && b.o === o && b.t === BACK[x] && (b.t === 'K' || b.t === 'R')) b.mv = false;
+        if (p && p.o === o && p.t === 'P') p.mv = false;
+      }
+    }
+    s.turn = parts[1] === 'b' ? 1 : 0;
+    computeKings(s);
+    return s;
+  }
+  // why a position can't be played (or null if it's fine)
+  function posProblem(s) {
+    const kings = [0, 0];
+    for (const p of s.sq) if (p && p.t === 'K') kings[p.o]++;
+    if (kings[0] !== 1 || kings[1] !== 1) return 'Each side needs exactly one king.';
+    for (let x = 0; x < 10; x++) for (const y of [0, 9]) { const p = s.sq[y * 10 + x]; if (p && p.t === 'P') return 'Pawns can\'t stand on the first or last rank.'; }
+    if (inCheck(s, 1 - s.turn)) return (s.turn === 0 ? 'Black' : 'White') + ' is in check, but it\'s ' + (s.turn === 0 ? 'White' : 'Black') + '\'s move.';
+    if (!legalMoves(s, s.turn).length) return (s.turn === 0 ? 'White' : 'Black') + ' has no legal moves — the game would already be over.';
+    return null;
+  }
+
   function setupFor(kind) { return kind === 'classic' ? classicSetup() : kind === 'four' ? fourSetup() : threeSetup(); }
 
   // Eliminate a player in a multi-player game: their pieces turn grey (owner stays, alive=false)
@@ -340,6 +399,6 @@
     VALUE, NAMES, ORTH, DIAG, KING8, KNIGHT, CAMEL, PROMOS, BACK, FILES,
     createState, on, inB, computeKings, clone, pieceMoves, attacked, make, unmake, nextTurn,
     pseudoMoves, legalMoves, legalFrom, inCheck, findLegal, sameMove, san, sqName, status2p, posKey,
-    classicSetup, threeSetup, fourSetup, setupFor, eliminate
+    classicSetup, threeSetup, fourSetup, setupFor, eliminate, encodePos, decodePos, posProblem
   };
 });

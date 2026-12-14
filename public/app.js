@@ -9,7 +9,10 @@
     { r: 'ow', t: 'R', col: P.ow[1], name: 'Chess2 Open World', desc: 'Explore a 40×40 realm, seize towers and conquer three rival kingdoms.', tags: ['bot'] },
     { r: 'three', t: 'N', col: P.three[1], name: 'Chess2 1v1v1', desc: 'Three armies on one cross-shaped board. Last king standing wins.', tags: ['mp', 'bot'] },
     { r: 'four', t: 'W', col: P.four[2], name: 'Chess2 1v1v1v1', desc: 'Four armies, one from every side of the cross. Total chaos — last king standing wins.', tags: ['mp', 'bot'] },
-    { r: 'br', t: 'W', col: P.br[4], name: 'Chess2 Battle Royale', desc: 'Real-time, up to 8 players, loot crates and a shrinking storm.', tags: ['mp', 'bot'] }
+    { r: 'br', t: 'W', col: P.br[4], name: 'Chess2 Battle Royale', desc: 'Real-time, up to 8 players, loot crates and a shrinking storm.', tags: ['mp', 'bot'] },
+    { r: 'sandbox/play', t: 'P', col: P.classic[0], name: 'Chess2 Playground', desc: 'Play both sides yourself. Every move is still rated, with the eval bar and Game Review.', tags: [] },
+    { r: 'sandbox/edit', t: 'T', col: P.classic[1], name: 'Chess2 Sandbox', desc: 'Build any position: place, drag or remove any piece instantly, and share it as a code.', tags: [] },
+    { r: 'sandbox/vs', t: 'Q', col: P.classic[0], name: 'Chess2 Sandbox 1v1', desc: 'Play your Sandbox position against a bot, or a friend with a private lobby code.', tags: ['mp', 'bot'] },
   ];
   const TAG = { mp: '<span class="tag mp">Multiplayer</span>', bot: '<span class="tag bot">Bots</span>' };
 
@@ -46,7 +49,7 @@
 
   function home(main) {
     main.innerHTML = '<div class="home"><div class="hero"><div class="hero-board" id="heroBoard"></div><div>' +
-      '<h1>Chess, evolved.<br>Play Chess2.</h1><p>A 10×10 board. Two brand-new pieces. Six ways to play.</p>' +
+      '<h1>Chess, evolved.<br>Play Chess2.</h1><p>A 10×10 board. Two brand-new pieces. Nine ways to play.</p>' +
       '<a class="btn green" href="#classic">' + U.pc('K', P.classic[0], 44) + '<span>Play Online<small>Play with someone at your level</small></span></a>' +
       '<a class="btn" href="#classic" style="display:flex">' + U.pc('Q', P.classic[1], 44) + '<span>Play Bots<small>Challenge a bot from Beginner to Master</small></span></a>' +
       '<div class="stats" id="heroStats"></div></div></div>' +
@@ -73,6 +76,7 @@
         '<p><b>Open World</b> — turn-based conquest on a 40×40 map. Pawns move one step in any straight direction and capture one step diagonally. No check: kings can be captured, and capturing a king wins you their whole army.</p>' +
         '<p><b>1v1v1</b> — three armies on a 16×16 cross board, moving in turn Red → Blue → Green. You may not leave your own king in check. A player who is checkmated, stalemated, out of time, or whose king is captured is eliminated.</p>' +
         '<p><b>1v1v1v1</b> — the same cross board with a fourth army in the north. Turns go round the board: Red → Blue → Yellow → Green. Same rules as 1v1v1: get checkmated, stalemated, run out of time or lose your king and you are out. Last king standing wins.</p>' +
+        '<p><b>Sandbox</b> — <b>Playground</b> lets you play both sides yourself, with move ratings and Game Review. The <b>Sandbox</b> editor builds any position: pick a piece and click to place it, drag pieces anywhere, and right-click or drag a piece off the board to remove it. Positions can be copied and shared as codes. <b>Sandbox 1v1</b> plays your position against a bot, or a friend who joins with your lobby code (unrated).</p>' +
         '<p><b>Battle Royale</b> — real-time. Every piece has a cooldown after it moves. Loot crates upgrade the piece that opens them. The storm shrinks the board every few seconds. Kings can be captured; the last king standing wins.</p></div></div></div>';
       pieceDemo(U.$('#lboard'), cur, 9);
       main.onclick = e => { const p = e.target.closest('[data-p]'); if (p) { cur = p.dataset.p; draw(); } };

@@ -95,7 +95,8 @@ async function api(req, res) {
     const players = b.players.map((x, i) => ({ name: i === mine ? me.name : String(x.name || 'Bot').slice(0, 30), user: i === mine ? me.lname : null, bot: i !== mine, place: Number(x.place) || 2 }));
     const okMoves = Array.isArray(b.moves) && b.moves.length <= 1000 && b.moves.every(x => x && Number.isInteger(x.f) && Number.isInteger(x.t));
     await Acc.recordGame({ kind: b.kind, tc: null, players, result: String(b.result || '').slice(0, 40), reason: String(b.reason || '').slice(0, 60), rated: false,
-      moves: okMoves ? b.moves.map(x => ({ f: x.f, t: x.t, promo: x.promo || null })) : null, sans: okMoves && Array.isArray(b.sans) ? b.sans.map(x => String(x).slice(0, 12)) : null });
+      moves: okMoves ? b.moves.map(x => ({ f: x.f, t: x.t, promo: x.promo || null })) : null, sans: okMoves && Array.isArray(b.sans) ? b.sans.map(x => String(x).slice(0, 12)) : null,
+      start: typeof b.start === 'string' && C2.decodePos(b.start) ? b.start.slice(0, 200) : null });
     return json(res, 200, { ok: true });
   }
   return json(res, 404, { err: 'Not found' });
@@ -178,7 +179,7 @@ function members(r) { return r.seats.filter(s => s.conn).map(s => s.conn); }
 function bcast(r, obj) { for (const c of members(r)) send(c, obj); }
 
 function lobbyInfo(r) {
-  return { code: r.code, kind: r.kind, priv: r.priv, tc: r.tc, cap: CAPS[r.kind], seats: r.seats.map(s => ({ name: s.name, bot: !!s.bot, user: s.user || null, av: s.av || 0, rating: s.rating || null })), startsIn: r.deadline ? Math.max(0, r.deadline - Date.now()) : null };
+  return { code: r.code, kind: r.kind, start: r.start || null, priv: r.priv, tc: r.tc, cap: CAPS[r.kind], seats: r.seats.map(s => ({ name: s.name, bot: !!s.bot, user: s.user || null, av: s.av || 0, rating: s.rating || null })), startsIn: r.deadline ? Math.max(0, r.deadline - Date.now()) : null };
 }
 function pushLobby(r) { for (const c of members(r)) send(c, { type: 'lobby', room: lobbyInfo(r), host: r.host === c }); }
 
@@ -212,7 +213,7 @@ function startRoom(r) {
       if (r.br.phase === 'over') { clearInterval(r.timer); finishGame(r); setTimeout(() => rooms.delete(r.code), 60000); }
     }, 100);
   } else {
-    r.match = Match.create(r.kind, r.seats.map(s => ({ name: s.name, rating: s.rating, bot: s.bot, user: s.user, av: s.av })), r.tc);
+    r.match = Match.create(r.kind, r.seats.map(s => ({ name: s.name, rating: s.rating, bot: s.bot, user: s.user, av: s.av })), r.tc, r.start);
     pushState(r);
     r.timer = setInterval(() => { if (Match.tick(r.match, Date.now())) afterMove(r); }, 200);
     maybeBot(r);
@@ -253,7 +254,7 @@ async function finishGame(r) {
       moves = r.match.moves.map(m => ({ f: m.f, t: m.t, promo: m.promo || null })); sans = r.match.sans.slice();
     }
     const humans = players.filter(p => !p.bot).length;
-    const rec = await Acc.recordGame({ kind: r.kind, tc: r.tc, players, result, reason, moves, sans, rated: humans >= 2 && (r.kind !== 'classic' || !!(r.match && r.match.moves.length >= 2)) });
+    const rec = await Acc.recordGame({ kind: r.kind, tc: r.tc, players, result, reason, moves, sans, start: r.start || null, rated: !r.start && humans >= 2 && (r.kind !== 'classic' || !!(r.match && r.match.moves.length >= 2)) });
     bcast(r, { type: 'rated', id: rec.id, rated: rec.rated, cat: rec.cat, players: rec.players.map(p => ({ name: p.name, before: p.before, after: p.after })) });
   } catch (e) { console.error('could not record game', e); }
 }
@@ -336,7 +337,14 @@ function onMessage(c, msg) {
     case 'create': {
       leave(c);
       const kind = ['classic', 'three', 'four', 'br'].includes(msg.kind) ? msg.kind : 'classic';
+      let start = null;
+      if (kind === 'classic' && msg.pos) { // Sandbox 1v1: the game starts from the host's position
+        const s = C2.decodePos(String(msg.pos)), bad = s ? C2.posProblem(s) : 'That position code can\'t be read.';
+        if (bad) return send(c, { type: 'error', msg: bad });
+        start = C2.encodePos(s);
+      }
       const r = newRoom(kind, { priv: true, tc: msg.tc || (kind === 'br' ? null : { base: 600000, inc: 0 }) });
+      r.start = start;
       joinRoom(c, r);
       break;
     }

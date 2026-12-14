@@ -6,13 +6,14 @@
   'use strict';
   const SEAT_NAMES = { classic: ['White', 'Black'], three: ['Red', 'Blue', 'Green'], four: ['Red', 'Blue', 'Yellow', 'Green'] };
 
-  function create(kind, seats, tc) {
-    const s = C2.setupFor(kind);
+  function create(kind, seats, tc, start) {
+    const s = start ? C2.decodePos(start) : C2.setupFor(kind);
     const M = {
       kind, s, seats, tc: tc || null,
       clocks: tc ? seats.map(() => tc.base) : null, turnStart: null,
       sans: [], moves: [], reps: {}, over: null, last: null, events: [], plyLimit: kind === 'three' ? 450 : kind === 'four' ? 600 : 1e9
     };
+    if (start) M.start = start;
     M.reps[C2.posKey(s)] = 1;
     return M;
   }
@@ -104,7 +105,7 @@
 
   function snapshot(M, now) {
     return { kind: M.kind, s: M.s, seats: M.seats.map(x => ({ name: x.name, rating: x.rating, bot: x.bot || 0, user: x.user || null, av: x.av || 0 })), tc: M.tc, clocks: clocksNow(M, now),
-      running: M.turnStart != null && !M.over, sans: M.sans, moves: M.moves, over: M.over, last: M.last, events: M.events.slice(-6) };
+      running: M.turnStart != null && !M.over, start: M.start || null, sans: M.sans, moves: M.moves, over: M.over, last: M.last, events: M.events.slice(-6) };
   }
 
   return { create, play, tick, resign, snapshot, clocksNow, seatName, SEAT_NAMES };

@@ -28,10 +28,14 @@
 
     pal() { return SEAT_COL[this.kind]; }
     colorOf(s) { return p => (s.players[p.o] && !s.players[p.o].alive && this.kind !== 'classic') ? P.dead : this.pal()[p.o]; }
-    rot() { return this.kind === 'classic' ? ((this.mySeat === 1) !== this.flip ? 2 : 0) : (ROTS[this.kind][this.mySeat] + (this.flip ? 2 : 0)) % 4; }
+    // which side sits at the bottom: in the Playground you play both, so it's White unless auto-flip follows the side to move
+    viewSeat() { return this.hot ? (this.autoFlip && this.snap ? this.snap.s.turn : 0) : this.mySeat; }
+    rot() { return this.kind === 'classic' ? ((this.viewSeat() === 1) !== this.flip ? 2 : 0) : (ROTS[this.kind][this.mySeat] + (this.flip ? 2 : 0)) % 4; }
 
     setSnap(snap, mine) {
       // remember the count ourselves: local snapshots share the live moves array, so this.snap.moves.length is already updated
+      if (this.hot) this.mySeat = snap.s.turn; // the Playground: you always move the side to move
+      if (snap.start && this.rev) this.rev.noBook = true; // no opening "Book" moves from a custom position
       const prev = this.seenMoves || 0;
       const wasOver = this.wasOver;
       this.snap = snap; this.snapAt = performance.now();
@@ -58,7 +62,7 @@
 
     extend() {
       const mv = this.snap.moves;
-      if (!this.positions.length) this.positions.push(C2.setupFor(this.kind));
+      if (!this.positions.length) this.positions.push(this.snap.start ? C2.decodePos(this.snap.start) : C2.setupFor(this.kind));
       if (this.positions.length > mv.length + 1) this.positions.length = mv.length + 1;
       while (this.positions.length <= mv.length) {
         const s = C2.clone(this.positions[this.positions.length - 1]);
@@ -74,7 +78,7 @@
     }
 
     // ---- premoves: queue moves while the opponent is thinking; they play the instant your turn comes
-    canPremove() { const s = this.snap.s; return !this.snap.over && this.view == null && s.players[this.mySeat].alive && !this.myTurn(); }
+    canPremove() { const s = this.snap.s; return !this.hot && !this.snap.over && this.view == null && s.players[this.mySeat].alive && !this.myTurn(); }
     // the position as you'll have it after your queued premoves (shown on the board)
     preState() {
       const v = C2.clone(this.snap.s);
@@ -256,7 +260,7 @@
     }
     renderBars(s) {
       const top = U.$('#pTop'), bot = U.$('#pBot'); if (!top) return;
-      const me = this.kind === 'classic' ? (this.flip ? 1 - this.mySeat : this.mySeat) : this.mySeat;
+      const me = this.kind === 'classic' ? (this.flip ? 1 - this.viewSeat() : this.viewSeat()) : this.mySeat;
       bot.innerHTML = this.barHtml(s, me, false);
       if (this.kind === 'classic') top.innerHTML = this.barHtml(s, 1 - me, false);
       else { top.className = 'pbar multi'; top.innerHTML = s.players.map((x, i) => i).filter(i => i !== me).map(i => this.barHtml(s, i, true)).join(''); }
@@ -266,13 +270,13 @@
     renderPanel() {
       const panel = U.$('#panel');
       const icon = U.pc(this.kind === 'classic' ? 'K' : this.kind === 'four' ? 'W' : 'N', this.kind === 'classic' ? P.classic[0] : this.pal()[0], 26);
-      const title = this.kind === 'classic' ? (this.online ? 'Online Game' : 'vs ' + U.esc(this.M.seats.find(x => x.bot).name)) : MODE_NAME[this.kind] + (this.online ? ' Online' : ' vs Bots');
+      const title = this.title ? this.title : this.kind === 'classic' ? (this.online ? 'Online Game' : 'vs ' + U.esc(this.M.seats.find(x => x.bot).name)) : MODE_NAME[this.kind] + (this.online ? ' Online' : ' vs Bots');
       panel.innerHTML = '<div class="ph">' + icon + title + '</div>' +
         (this.kind !== 'classic' ? '<div class="pbody" style="flex:none;max-height:260px"><div class="plist" id="plist"></div><div class="events" id="events"></div></div>' : '') +
         '<div class="moves' + (this.kind !== 'classic' ? ' mflow' : '') + '" id="moves"></div>' +
         '<div class="review" id="reviewBox" style="display:none"></div>' +
         '<div class="navbtns"><button class="btn" data-n="first">⏮</button><button class="btn" data-n="prev">◀</button><button class="btn" data-n="next">▶</button><button class="btn" data-n="last">⏭</button></div>' +
-        '<div class="actions"><button class="btn" data-a="resign">⚑ Resign</button><button class="btn" data-a="flip">⇅ Flip</button><button class="btn" data-a="new">+ New Game</button>' + '<button class="btn" data-a="ana">📊 Analysis: ' + (this.showAna ? 'On' : 'Off') + '</button></div>' +
+        '<div class="actions">' + (this.hot ? '<button class="btn" data-a="undo">↶ Undo</button>' : '') + '<button class="btn" data-a="resign">⚑ Resign</button><button class="btn" data-a="flip">⇅ Flip</button><button class="btn" data-a="new">+ New Game</button>' + '<button class="btn" data-a="ana">📊 Analysis: ' + (this.showAna ? 'On' : 'Off') + '</button></div>' +
         (this.online ? '<div class="chat"><div class="chatlog" id="chatlog"><div class="muted">Chat with your opponents. Be nice!</div></div><input id="chatIn" placeholder="Send a message…" maxlength="200"></div>' : '');
       panel.onclick = e => {
         const n = e.target.closest('[data-n]'); if (n) return this.nav(n.dataset.n);
@@ -281,6 +285,7 @@
         if (a.dataset.a === 'flip') { this.flip = !this.flip; this.update(); }
         if (a.dataset.a === 'ana') { this.showAna = !this.showAna; localStorage.setItem('c2ana', this.showAna ? '1' : '0'); a.textContent = '📊 Analysis: ' + (this.showAna ? 'On' : 'Off'); this.update(); }
         if (a.dataset.a === 'resign') this.resign();
+        if (a.dataset.a === 'undo') this.undo();
         if (a.dataset.a === 'new') { if (this.snap.over || confirm('Leave this game? It counts as a resignation.')) { if (!this.snap.over) this.resign(true); this.scr.showSetup(); } }
       };
       const ci = U.$('#chatIn');
@@ -334,6 +339,16 @@
       e.preventDefault();
     }
 
+    // Playground takeback: replay the game without its last move
+    undo() {
+      if (!this.hot || !this.M.moves.length) return;
+      const keep = this.M.moves.slice(0, -1), M = C2Match.create(this.kind, this.M.seats, null, this.M.start);
+      keep.forEach(m => C2Match.play(M, m, Date.now()));
+      this.M = M; this.seenMoves = keep.length; this.wasOver = false; this.view = null; this.sel = null;
+      U.closeModal(U.$('#holder'));
+      this.setSnap(C2Match.snapshot(M, Date.now()));
+    }
+
     resign(silent) {
       if (this.snap.over) return;
       if (!silent && !confirm('Are you sure you want to resign?')) return;
@@ -347,15 +362,15 @@
 
     gameOver() {
       const o = this.snap.over, me = this.mySeat;
-      if (!this.online && !this.saved) { // offline games vs bots go into your game history when you're logged in
+      if (!this.online && !this.saved && !this.hot) { // offline games vs bots go into your game history when you're logged in
         this.saved = true;
         U.saveBotGame({ kind: this.kind, result: o.result || (o.winner >= 0 ? this.snap.seats[o.winner].name + ' won' : 'Draw'), reason: o.reason,
           players: this.snap.seats.map((x, i) => ({ name: x.name, me: i === me, place: o.winner < 0 ? 1 : (o.winner === i ? 1 : 2) })),
-          moves: this.snap.moves.map(m => ({ f: m.f, t: m.t, promo: m.promo || null })), sans: this.snap.sans });
+          moves: this.snap.moves.map(m => ({ f: m.f, t: m.t, promo: m.promo || null })), sans: this.snap.sans, start: this.snap.start || null });
       }
       Sound.play('end');
       let title;
-      if (o.winner === me) title = 'You Won!';
+      if (o.winner === me && !this.hot) title = 'You Won!';
       else if (o.winner < 0) title = 'Draw';
       else title = this.kind === 'classic' ? (o.winner === 0 ? 'White' : 'Black') + ' Won' : U.esc(this.snap.seats[o.winner].name) + ' Wins';
       const btns = [];
@@ -467,6 +482,7 @@
     }
   }
 
+  window.TurnGame = TurnGame;
   Screens.classic = main => new TurnScreen(main, 'classic');
   Screens.three = main => new TurnScreen(main, 'three');
   Screens.four = main => new TurnScreen(main, 'four');
