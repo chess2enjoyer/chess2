@@ -290,3 +290,6 @@ svg.ann { position: absolute; inset: 0; width: 100%; height: 100%; z-index: 7; p
 .evalbar.multi .ev-t { z-index: 2; text-shadow: 0 0 3px rgba(0,0,0,.6); }
 .ratepanel { margin: 8px 0; }
 .ratepanel .lastrate { display: flex; align-items: center; gap: 8px; padding: 8px 10px; background: rgba(255,255,255,.05); border-radius: 6px; font-weight: 700; min-height: 22px; }
+
+/* premove squares (chess.com style red tint) */
+.sq.pre.lt { background: #f08a7a !important; } .sq.pre.dk { background: #d9655a !important; }

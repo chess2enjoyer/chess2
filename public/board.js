@@ -178,6 +178,8 @@
     down(e) {
       if (!this.m) return;
       if (e.button === 2) {
+        // right-click cancels queued premoves first (like chess.com); otherwise it draws
+        if (this.h.onCancelPre && this.h.onCancelPre()) { e.preventDefault(); return; }
         const i = this.sqAt(e); if (i < 0) return;
         const c = this.annColor(e);
         const upR = ev => {

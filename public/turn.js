@@ -11,7 +11,8 @@
     constructor(scr, o) {
       Object.assign(this, o); // kind, online, mySeat, M, cfg
       this.scr = scr; this.board = scr.board; this.sel = null; this.view = null; this.flip = false; this.positions = [];
-      this.board.h = { onSelect: i => this.select(i), onMove: (f, t, dragged) => this.tryMove(f, t, dragged) };
+      this.pre = []; // queued premoves
+      this.board.h = { onSelect: i => this.select(i), onMove: (f, t, dragged) => this.tryMove(f, t, dragged), onCancelPre: () => this.cancelPre() };
       this.showAna = localStorage.getItem('c2ana') !== '0';
       this.rev = this.kind === 'classic' ? new C2Review.Reviewer(() => this.onReview()) : new C2Review.MultiReviewer(() => this.onReview());
       C2Review.UI.mountBar();
@@ -20,7 +21,7 @@
       this.uiT = setInterval(() => this.renderClocks(), 100);
       this.keyH = e => this.key(e); window.addEventListener('keydown', this.keyH);
     }
-    destroy() { if (this.rev) this.rev.destroy(); C2Review.UI.unmountBar(); clearInterval(this.clockT); clearInterval(this.uiT); clearTimeout(this.botT); window.removeEventListener('keydown', this.keyH); }
+    destroy() { clearTimeout(this.preT); if (this.rev) this.rev.destroy(); C2Review.UI.unmountBar(); clearInterval(this.clockT); clearInterval(this.uiT); clearTimeout(this.botT); window.removeEventListener('keydown', this.keyH); }
 
     pal() { return SEAT_COL[this.kind]; }
     colorOf(s) { return p => (s.players[p.o] && !s.players[p.o].alive && this.kind === 'three') ? P.dead : this.pal()[p.o]; }
@@ -46,8 +47,10 @@
         this.sel = null;
       }
       if (this.rev) this.rev.sync(this.positions, snap.moves, snap.over);
+      if (snap.over || !snap.s.players[this.mySeat].alive) this.pre = [];
       this.update(anim);
       if (snap.over && !wasOver) this.gameOver();
+      if (this.pre.length && this.myTurn()) this.runPre();
     }
 
     extend() {
@@ -67,19 +70,74 @@
       return { s: this.positions[this.view], last: m ? { f: m.f, t: m.t } : null, live: false };
     }
 
+    // ---- premoves: queue moves while the opponent is thinking; they play the instant your turn comes
+    canPremove() { const s = this.snap.s; return !this.snap.over && this.view == null && s.players[this.mySeat].alive && !this.myTurn(); }
+    // the position as you'll have it after your queued premoves (shown on the board)
+    preState() {
+      const v = C2.clone(this.snap.s);
+      for (const m of this.pre) {
+        const p = v.sq[m.f]; if (!p) continue;
+        v.sq[m.t] = m.promo ? Object.assign({}, p, { t: m.promo }) : p; v.sq[m.f] = null;
+        if (p.t === 'K') v.kings[p.o] = m.t;
+      }
+      v.turn = this.mySeat;
+      return v;
+    }
+    addPre(f, t) {
+      const v = this.preState(), p = v.sq[f];
+      if (!p || p.o !== this.mySeat) return;
+      const fake = C2.pieceMoves(v, f, []).filter(m => m.t === t);
+      if (!fake.length && !this.pawnDiag(v, f).includes(t)) return;
+      const promo = p.t === 'P' && (fake.some(m => m.promo) || this.reachesEnd(v, p, t)) ? 'Q' : null;
+      this.pre.push({ f, t, promo });
+      this.sel = null; Sound.play('move'); this.update();
+    }
+    // a pawn may be premoved diagonally onto an empty square, expecting something to capture there
+    pawnDiag(s, i) {
+      const p = s.sq[i]; if (!p || p.t !== 'P') return [];
+      const [fx, fy] = s.players[p.o].fwd, x = i % s.w, y = (i / s.w) | 0, out = [];
+      for (const k of [1, -1]) {
+        const tx = x + fx + k * fy, ty = y + fy + k * fx;
+        if (tx < 0 || ty < 0 || tx >= s.w || ty >= s.h) continue;
+        const t = ty * s.w + tx; if (s.vd && s.vd[t]) continue;
+        if (!s.sq[t] || s.sq[t].o !== p.o) out.push(t);
+      }
+      return out;
+    }
+    reachesEnd(s, p, t) { const [fx, fy] = s.players[p.o].fwd, x = t % s.w, y = (t / s.w) | 0, nx = x + fx, ny = y + fy; return nx < 0 || ny < 0 || nx >= s.w || ny >= s.h || (s.vd && s.vd[ny * s.w + nx]); }
+    cancelPre() { if (!this.pre.length) return false; this.pre = []; this.sel = null; this.update(); return true; }
+    runPre() {
+      clearTimeout(this.preT);
+      this.preT = setTimeout(() => {
+        if (!this.pre.length || !this.myTurn() || this.view != null) return;
+        const want = this.pre.shift(), s = this.snap.s;
+        const opts = C2.legalFrom(s, want.f).filter(m => m.t === want.t);
+        const m = opts.find(o => (o.promo || null) === want.promo) || opts.find(o => !o.promo || o.promo === 'Q');
+        if (!m) { this.pre = []; Sound.play('bad'); this.update(); return; } // no longer legal: drop the whole queue
+        this.commit(m, true);
+      }, 60);
+    }
+
     myTurn() { const s = this.snap.s; return !this.snap.over && s.turn === this.mySeat && s.players[this.mySeat].alive && !this.thinking; }
 
     update(anim) {
-      const v = this.viewed(), s = v.s, canMove = v.live && this.myTurn();
-      if (this.sel != null && (!canMove || !s.sq[this.sel] || s.sq[this.sel].o !== this.mySeat)) this.sel = null;
+      const v = this.viewed(), canMove = v.live && this.myTurn(), canPre = v.live && this.canPremove();
+      const s = canPre && this.pre.length ? this.preState() : v.s;
+      if (this.sel != null && (!(canMove || canPre) || !s.sq[this.sel] || s.sq[this.sel].o !== this.mySeat)) this.sel = null;
       const targets = new Map();
-      if (this.sel != null) for (const m of C2.legalFrom(s, this.sel)) targets.set(m.t, (s.sq[m.t] || m.ep != null) ? 'cap' : 'move');
+      if (this.sel != null && canMove) for (const m of C2.legalFrom(s, this.sel)) targets.set(m.t, (s.sq[m.t] || m.ep != null) ? 'cap' : 'move');
+      if (this.sel != null && canPre) {
+        const vs = C2.clone(s); vs.turn = this.mySeat;
+        for (const m of C2.pieceMoves(vs, this.sel, [])) targets.set(m.t, vs.sq[m.t] ? 'cap' : 'move');
+        for (const t of this.pawnDiag(vs, this.sel)) if (!targets.has(t)) targets.set(t, 'move');
+      }
       const marks = {};
+      if (v.live) for (const m of this.pre) { marks[m.f] = 'pre'; marks[m.t] = 'pre'; }
       s.players.forEach((p, o) => { if (p.alive && C2.inCheck(s, o)) marks[s.kings[o]] = 'check'; });
       this.board.set({
         w: s.w, h: s.h, sq: s.sq, vd: s.vd, rot: this.rot(), colorOf: this.colorOf(s), sel: this.sel, targets, last: v.last, marks,
         coords: this.kind === 'classic', anim,
-        pickable: i => canMove && s.sq[i] && s.sq[i].o === this.mySeat
+        pickable: i => (canMove || canPre) && s.sq[i] && s.sq[i].o === this.mySeat
       });
       this.renderBars(s); this.renderMoves(); this.renderSide(); this.renderReview();
     }
@@ -110,7 +168,9 @@
 
     tryMove(f, t, dragged) {
       const s = this.snap.s;
-      if (!this.myTurn() || this.view != null) return;
+      if (this.view != null) return;
+      if (this.canPremove()) return this.addPre(f, t);
+      if (!this.myTurn()) return;
       const opts = C2.legalFrom(s, f).filter(m => m.t === t);
       if (!opts.length) { this.sel = null; this.update(); return; }
       if (opts.length > 1) return this.promo(opts, dragged);
@@ -260,6 +320,7 @@
     }
     key(e) {
       if (e.target.tagName === 'INPUT') return;
+      if (e.key === 'Escape') { if (this.cancelPre()) e.preventDefault(); return; }
       if (e.key === 'ArrowLeft') this.nav('prev'); else if (e.key === 'ArrowRight') this.nav('next');
       else if (e.key === 'ArrowUp') this.nav('first'); else if (e.key === 'ArrowDown') this.nav('last'); else return;
       e.preventDefault();

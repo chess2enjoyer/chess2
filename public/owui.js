@@ -13,13 +13,14 @@
         onSelect: i => { this.sel = i; this.render(); },
         onMove: (f, t, d) => this.move(f, t, d),
         onPan: (dx, dy) => this.pan(dx, dy),
-        onWheel: d => this.zoom(d)
+        onWheel: d => this.zoom(d),
+        onCancelPre: () => { if (!this.pre) return false; this.pre = null; this.render(); return true; }
       });
       this.keyH = e => this.key(e); window.addEventListener('keydown', this.keyH);
       this.showAna = localStorage.getItem('c2ana') !== '0';
       this.menu();
     }
-    destroy() { C2Review.UI.unmountBar(); clearTimeout(this.botT); window.removeEventListener('keydown', this.keyH); }
+    destroy() { C2Review.UI.unmountBar(); clearTimeout(this.botT); clearTimeout(this.preT); window.removeEventListener('keydown', this.keyH); }
 
     menu() {
       this.s = null;
@@ -94,6 +95,7 @@
       const towers = {}; for (const t of s.towers) towers[t.i] = t;
       const others = {}; for (const m of (s.others || [])) { others[m.t] = m.o; }
       const marks = {}; if (s.kings[0] >= 0 && C2.attacked(s, s.kings[0], 0)) marks[s.kings[0]] = 'check';
+      if (this.pre) { marks[this.pre.f] = 'pre'; marks[this.pre.t] = 'pre'; }
       this.board.set({
         w, h: w, sq: s.sq, vd: s.vd, showVoid: true, rot: 0,
         view: { x0: this.cam.x, y0: this.cam.y, cols: this.cols, rows: this.cols },
@@ -112,7 +114,7 @@
           if (others[i] != null && s.vis[i]) h += '<div class="botmark" style="--c:' + P.ow[others[i]][0] + '"></div>';
           return h;
         },
-        pickable: i => !s.over && !s.waiting && mine(i)
+        pickable: i => !s.over && mine(i)
       });
       if (!this.preview) C2Review.UI.badge(this.board.el, this.rate && this.showAna && s.sq[this.rate.t] && s.sq[this.rate.t].o === 0 ? this.rate.t : null, this.rate && this.rate.cls);
     }
@@ -131,7 +133,9 @@
     }
 
     move(f, t, dragged) {
-      const s = this.s; if (!s || s.over || s.waiting) return;
+      const s = this.s; if (!s || s.over) return;
+      // while the rival kingdoms are moving, queue a premove that plays as soon as they finish
+      if (s.waiting) { if (C2.pieceMoves(s, f, []).some(m => m.t === t)) { this.pre = { f, t }; this.sel = null; Sound.play('move'); this.render(); } return; }
       const capP = s.sq[t];
       if (!C2.pieceMoves(s, f, []).some(m => m.t === t)) return;
       const rate = this.rater.rate(s, 0, { f, t }, { material: true, view: x => this.fogView(x) });
@@ -152,6 +156,11 @@
         this.side();
         if (s.over) { localStorage.removeItem('c2ow'); this.end(); }
         else try { localStorage.setItem('c2ow', JSON.stringify(s)); } catch (x) { /* storage full */ }
+        const pre = this.pre; this.pre = null;
+        if (pre && !s.over) {
+          if (s.sq[pre.f] && s.sq[pre.f].o === 0 && C2.pieceMoves(s, pre.f, []).some(m => m.t === pre.t)) this.preT = setTimeout(() => this.move(pre.f, pre.t, false), 350);
+          else { Sound.play('bad'); this.render(); }
+        }
       }, 1000);
     }
 
