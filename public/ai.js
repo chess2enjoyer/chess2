@@ -12,8 +12,19 @@
     { id: 2, name: 'Squire Ned', rating: 800, depth: 1, noise: 120, time: 300, desc: 'Likes grabbing pieces. Not great at keeping them.' },
     { id: 3, name: 'Thane Gregor', rating: 1200, depth: 2, noise: 40, time: 700, desc: 'A sturdy lord of the diagonals.' },
     { id: 4, name: 'Wyvernia', rating: 1600, depth: 3, noise: 10, time: 1500, desc: 'Strikes from three squares away.' },
-    { id: 5, name: 'GM Decagon', rating: 2000, depth: 8, noise: 0, time: 2500, desc: 'Master of the 10x10 board.' }
+    { id: 5, name: 'GM Decagon', rating: 2000, depth: 8, noise: 0, time: 2500, desc: 'Master of the 10x10 board.' },
+    { id: 6, name: 'Knittens', rating: 3200, depth: 16, noise: 0, time: 4000, coach: true, desc: 'A sweet little cat who also happens to be the strongest player on the board. Talks — out loud.' }
   ];
+
+  // Strength for any rating (coach games): depth, randomness and thinking time blend between these anchors.
+  const ANCHORS = [[100, 1, 700, 150], [400, 1, 380, 200], [800, 1, 120, 300], [1200, 2, 40, 700], [1600, 3, 10, 1500], [2000, 8, 0, 2500], [2600, 12, 0, 3200], [3200, 16, 0, 4000]];
+  function botFor(elo) {
+    elo = Math.max(ANCHORS[0][0], Math.min(3400, elo));
+    let a = ANCHORS[0], b = ANCHORS[0];
+    for (let i = 0; i < ANCHORS.length; i++) { if (ANCHORS[i][0] <= elo) { a = ANCHORS[i]; b = ANCHORS[i + 1] || ANCHORS[i]; } }
+    const f = b[0] > a[0] ? (elo - a[0]) / (b[0] - a[0]) : 0, lerp = (x, y) => x + (y - x) * f;
+    return { id: 0, rating: Math.round(elo), depth: a[1], noise: Math.round(lerp(a[2], b[2])), time: Math.round(lerp(a[3], b[3]) + (elo > 3200 ? 800 : 0)) };
+  }
 
   function advance(s, p, x, y) {
     const pl = s.players[p.o]; if (!pl) return 0;
@@ -111,7 +122,7 @@
   }
 
   function bestMove2p(s0, level) {
-    const bot = BOTS.find(b => b.id === level) || BOTS[2];
+    const bot = typeof level === 'object' && level ? level : (BOTS.find(b => b.id === level) || BOTS[2]);
     const s = C2.clone(s0);
     const legal = C2.legalMoves(s);
     if (!legal.length) return null;
@@ -237,5 +248,5 @@
     return { turn: me, moves, best: moves.length ? moves[0].v : ev(s, me), multi: true };
   }
 
-  return { BOTS, MATE, evalFor, matEval, bestMove2p, bestMoveMulti, analyze, analyzeMulti };
+  return { BOTS, botFor, MATE, evalFor, matEval, bestMove2p, bestMoveMulti, analyze, analyzeMulti };
 });

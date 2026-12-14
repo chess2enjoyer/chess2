@@ -4,7 +4,8 @@
   const P = U.P;
 
   const MODES = [
-    { r: 'classic', t: 'K', col: P.classic[0], name: 'Classic Chess2', desc: '10×10 board with the Thane and the Wyvern. Timed online games or five bots.', tags: ['mp', 'bot'] },
+    { r: 'classic', t: 'K', col: P.classic[0], name: 'Classic Chess2', desc: '10×10 board with the Thane and the Wyvern. Timed online games or six talking bots.', tags: ['mp', 'bot'] },
+    { r: 'coach', knit: true, name: 'Coach Knittens', desc: 'Play a talking cat coach at any rating from 100 to 3200. She explains your captures, mistakes, misses and sacrifices.', tags: ['bot'] },
     { r: 'puzzles', t: 'T', col: P.classic[0], name: 'Puzzle Chess2', desc: 'Endless engine-verified mates. Rated puzzles and 3-minute Puzzle Rush.', tags: [] },
     { r: 'ow', t: 'R', col: P.ow[1], name: 'Chess2 Open World', desc: 'Explore a 40×40 realm, seize towers and conquer three rival kingdoms.', tags: ['bot'] },
     { r: 'three', t: 'N', col: P.three[1], name: 'Chess2 1v1v1', desc: 'Three armies on one cross-shaped board. Last king standing wins.', tags: ['mp', 'bot'] },
@@ -49,11 +50,12 @@
 
   function home(main) {
     main.innerHTML = '<div class="home"><div class="hero"><div class="hero-board" id="heroBoard"></div><div>' +
-      '<h1>Chess, evolved.<br>Play Chess2.</h1><p>A 10×10 board. Two brand-new pieces. Nine ways to play.</p>' +
+      '<h1>Chess, evolved.<br>Play Chess2.</h1><p>A 10×10 board. Two brand-new pieces. Ten ways to play.</p>' +
       '<a class="btn green" href="#classic">' + U.pc('K', P.classic[0], 44) + '<span>Play Online<small>Play with someone at your level</small></span></a>' +
       '<a class="btn" href="#classic" style="display:flex">' + U.pc('Q', P.classic[1], 44) + '<span>Play Bots<small>Challenge a bot from Beginner to Master</small></span></a>' +
+      '<a class="btn" href="#coach" style="display:flex">' + Coach.knitAvatar(44) + '<span>Play with a Coach<small>Knittens explains your moves as you play</small></span></a>' +
       '<div class="stats" id="heroStats"></div></div></div>' +
-      '<div class="sec-title">Game Modes</div><div class="modes">' + MODES.map(m => '<a class="mode" href="#' + m.r + '"><span class="pc ' + C2Pieces.cls(m.t, m.col) + ' mi" style="position:static;display:block"></span><h3>' + m.name + '</h3><p>' + m.desc + '</p><div class="tags">' + m.tags.map(x => TAG[x]).join('') + '</div></a>').join('') + '</div>' +
+      '<div class="sec-title">Game Modes</div><div class="modes">' + MODES.map(m => '<a class="mode" href="#' + m.r + '">' + (m.knit ? '<span class="mi knitmi">' + Coach.KNIT_SVG + '</span>' : '<span class="pc ' + C2Pieces.cls(m.t, m.col) + ' mi" style="position:static;display:block"></span>') + '<h3>' + m.name + '</h3><p>' + m.desc + '</p><div class="tags">' + m.tags.map(x => TAG[x]).join('') + '</div></a>').join('') + '</div>' +
       '<div class="sec-title">Meet the New Pieces</div><div class="newpieces">' +
       ['T', 'W'].map(t => '<div class="np"><div class="mini" id="np' + t + '"></div><div><h3>' + U.pc(t, P.classic[0], 30) + ' ' + C2.NAMES[t] + '</h3><p>' + PIECE_INFO[t] + '</p><div class="legend"><span><i style="background:rgba(40,100,220,.55)"></i>move</span><span><i style="background:rgba(220,40,40,.7)"></i>capture</span><span><i style="background:rgba(0,0,0,.35)"></i>both</span></div></div></div>').join('') + '</div></div>';
     const s = C2.classicSetup();
@@ -77,6 +79,7 @@
         '<p><b>1v1v1</b> — three armies on a 16×16 cross board, moving in turn Red → Blue → Green. You may not leave your own king in check. A player who is checkmated, stalemated, out of time, or whose king is captured is eliminated.</p>' +
         '<p><b>1v1v1v1</b> — the same cross board with a fourth army in the north. Turns go round the board: Red → Blue → Yellow → Green. Same rules as 1v1v1: get checkmated, stalemated, run out of time or lose your king and you are out. Last king standing wins.</p>' +
         '<p><b>Sandbox</b> — <b>Playground</b> lets you play both sides yourself, with move ratings and Game Review. The <b>Sandbox</b> editor builds any position: pick a piece and click to place it, drag pieces anywhere, and right-click or drag a piece off the board to remove it. Positions can be copied and shared as codes. <b>Sandbox 1v1</b> plays your position against a bot, or a friend who joins with your lobby code (unrated).</p>' +
+        '<p><b>Coach Knittens</b> — every bot chats during a game, and Knittens (3200) is the strongest of them all. In <b>Coach</b> games you pick her rating (100–3200): <b>Normal</b> is a steady game where she explains your captures, mistakes, misses and sacrifices, shows the better move and lets you take a bad move back; <b>Challenge</b> plays a bit above that rating, faster, with no takebacks. Knittens talks out loud with your browser\'s most natural voice — turn it off with the 🔊 button.</p>' +
         '<p><b>Battle Royale</b> — real-time. Every piece has a cooldown after it moves. Loot crates upgrade the piece that opens them. The storm shrinks the board every few seconds. Kings can be captured; the last king standing wins.</p></div></div></div>';
       pieceDemo(U.$('#lboard'), cur, 9);
       main.onclick = e => { const p = e.target.closest('[data-p]'); if (p) { cur = p.dataset.p; draw(); } };
@@ -101,7 +104,8 @@
 
   // icons in the sidebar
   U.$('.logo-mark').classList.add('pc', C2Pieces.cls('P', P.classic[0])); U.$('.logo-mark').style.position = 'static';
-  U.$$('.ni').forEach(n => { n.classList.add(C2Pieces.cls(n.dataset.pc, P.classic[0])); n.style.backgroundSize = 'contain'; });
+  U.$$('.knitni').forEach(n => { n.innerHTML = Coach.KNIT_SVG; });
+  U.$$('.ni[data-pc]').forEach(n => { n.classList.add(C2Pieces.cls(n.dataset.pc, P.classic[0])); n.style.backgroundSize = 'contain'; });
   const ni = U.$('#nameInput'); ni.value = U.name();
   ni.onchange = () => { const v = ni.value.trim().slice(0, 20) || U.name(); localStorage.setItem('c2name', v); ni.value = v; Net.send({ type: 'name', name: v }); };
 

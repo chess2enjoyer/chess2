@@ -178,7 +178,7 @@
       } else {
         h += '<div class="grid2"><button class="chip' + (this.vsMode === 'bot' ? ' on' : '') + '" data-vs="bot">🤖 vs Bot</button><button class="chip' + (this.vsMode === 'player' ? ' on' : '') + '" data-vs="player">🌐 vs Player</button></div>';
         if (this.vsMode === 'bot') {
-          h += '<div class="botlist">' + C2AI.BOTS.map(b => '<div class="botc' + (b.id === this.botLvl ? ' on' : '') + '" data-b="' + b.id + '">' + U.avatar(P.classic[1], ['P', 'N', 'T', 'W', 'Q'][b.id - 1], 44) +
+          h += '<div class="botlist">' + C2AI.BOTS.map(b => '<div class="botc' + (b.id === this.botLvl ? ' on' : '') + '" data-b="' + b.id + '">' + Coach.botAvatar(b, 44) +
             '<div><div class="bn">' + b.name + ' <span class="muted">' + b.rating + '</span></div><div class="bd">' + b.desc + '</div></div></div>').join('') + '</div>' +
             '<div class="lbl">I play as</div><div class="grid3">' + [['w', 'White'], ['r', 'Random'], ['b', 'Black']].map(([k, l]) => '<button class="chip' + (this.color === k ? ' on' : '') + '" data-c="' + k + '">' + l + '</button>').join('') + '</div>' +
             '<button class="btn green wide" data-go="1">Play</button>';

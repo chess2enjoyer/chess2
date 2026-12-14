@@ -388,3 +388,25 @@ body.chat-open #chatDock { display: flex; } body.chat-open #chatBtn { display: n
 .grid3 .btn.sm { padding: 8px 4px; font-size: 13px; box-shadow: 0 3px 0 #1f1e1c; }
 .sbpal .tool { background: #ebecd0; } .sbpal .tool:nth-child(n+9) { background: #c9caa8; }
 .sbpal .tool:hover { filter: brightness(1.06); } .sbpal .tool.on { border-color: var(--green); box-shadow: 0 0 0 2px var(--green) inset; }
+
+/* ---- talking bots + Coach Knittens ---- */
+.av.knit { padding: 0; overflow: hidden; background: #26495c; border-radius: 6px; }
+.av.knit svg, .knitni svg, .knitmi svg { width: 100%; height: 100%; display: block; }
+.knitni { border-radius: 5px; overflow: hidden; display: inline-block; }
+.knitmi { display: block; border-radius: 10px; overflow: hidden; }
+.botsay { flex: none; margin: 8px 10px 4px; background: #262421; border: 1px solid #3c3a37; border-radius: 8px; padding: 8px; }
+.bsh { display: flex; align-items: center; gap: 8px; }
+.bsh b { flex: 1; font-size: 14px; }
+.bslog { max-height: 118px; overflow-y: auto; display: flex; flex-direction: column; gap: 5px; margin-top: 7px; }
+.bub { position: relative; background: #f2f1ee; color: #22211f; border-radius: 10px; padding: 7px 10px; font-size: 13px; line-height: 1.35; align-self: flex-start; max-width: 100%; }
+.bub:not(:last-child) { opacity: .55; }
+.bub.new { animation: bubIn .25s ease-out; }
+@keyframes bubIn { from { transform: translateY(6px) scale(.97); opacity: 0; } to { transform: none; opacity: 1; } }
+.bsbtns { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 7px; }
+.bsbtns .btn { flex: 1; white-space: nowrap; }
+.coachhero { display: flex; gap: 12px; align-items: center; background: #262421; border-radius: 8px; padding: 10px; }
+.coachhero b { font-size: 17px; }
+.celo { color: var(--green); font-size: 16px; margin-left: 6px; }
+.crange { width: 100%; accent-color: #81b64c; margin: 4px 0 0; }
+.crl { display: flex; justify-content: space-between; font-size: 11px; }
+.chip.wide { width: 100%; }
