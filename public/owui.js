@@ -135,7 +135,7 @@
     move(f, t, dragged) {
       const s = this.s; if (!s || s.over) return;
       // while the rival kingdoms are moving, queue a premove that plays as soon as they finish
-      if (s.waiting) { if (C2.pieceMoves(s, f, []).some(m => m.t === t)) { this.pre = { f, t }; this.sel = null; Sound.play('move'); this.render(); } return; }
+      if (s.waiting) { if (C2.pieceMoves(s, f, []).some(m => m.t === t)) { this.pre = { f, t }; this.sel = null; Sound.play('premove'); this.render(); } return; }
       const capP = s.sq[t];
       if (!C2.pieceMoves(s, f, []).some(m => m.t === t)) return;
       const rate = this.rater.rate(s, 0, { f, t }, { material: true, view: x => this.fogView(x) });
@@ -151,7 +151,7 @@
         if (this.s !== s) return;
         const others = C2OW.botsTurn(s);
         const anims = others.filter(m => s.vis[m.t] || s.vis[m.f]).map(m => ({ f: m.f, t: m.t, cap: m.cap }));
-        if (anims.length) Sound.play(anims.some(a => a.cap) ? 'cap' : 'move');
+        if (anims.length) Sound.play(anims.some(a => a.cap) ? 'cap' : 'opp');
         this.render(anims);
         this.side();
         if (s.over) { localStorage.removeItem('c2ow'); this.end(); }

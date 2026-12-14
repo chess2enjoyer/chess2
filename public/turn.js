@@ -17,6 +17,7 @@
       this.rev = this.kind === 'classic' ? new C2Review.Reviewer(() => this.onReview()) : new C2Review.MultiReviewer(() => this.onReview());
       C2Review.UI.mountBar();
       this.renderPanel();
+      Sound.play('start');
       if (!this.online) { this.setSnap(C2Match.snapshot(this.M, Date.now())); this.clockT = setInterval(() => this.localTick(), 200); this.maybeBot(); }
       this.uiT = setInterval(() => this.renderClocks(), 100);
       this.keyH = e => this.key(e); window.addEventListener('keydown', this.keyH);
@@ -37,7 +38,7 @@
       let anim = null;
       if (snap.moves.length > prev) {
         const m = snap.moves[snap.moves.length - 1], before = this.positions[snap.moves.length - 1];
-        Sound.play(before && (before.sq[m.t] || m.ep != null) ? 'cap' : 'move');
+        Sound.forMove(m, snap.sans && snap.sans[snap.moves.length - 1], !!(before && (before.sq[m.t] || m.ep != null)), !!before && before.turn === this.mySeat);
         const capP = before ? (m.ep != null ? before.sq[m.ep] : before.sq[m.t]) : null;
         anim = [{ f: mine ? null : m.f, t: m.t, cap: capP && m.ep == null ? capP : null }];
         if (m.castle) anim.push({ f: m.castle.rf, t: m.castle.rt });
@@ -92,7 +93,7 @@
       const promo = p.t === 'P' && (fake.some(m => m.promo) || this.reachesEnd(v, p, t)) ? 'Q' : null;
       const cm = fake.find(m => m.castle);
       this.pre.push({ f, t, promo, castle: cm ? cm.castle : null });
-      this.sel = null; Sound.play('move'); this.update();
+      this.sel = null; Sound.play('premove'); this.update();
     }
     // a pawn may be premoved diagonally onto an empty square, expecting something to capture there
     pawnDiag(s, i) {
@@ -229,6 +230,9 @@
         const ms = this.clockOf(i); el.textContent = U.fmt(ms);
         el.classList.toggle('active', this.snap.s.turn === i && !this.snap.over);
         el.classList.toggle('low', ms < 20000);
+        if (i === this.mySeat && this.snap.s.turn === i && !this.snap.over && ms > 0 && ms < 10000) { // ticking when you're low on time
+          const sec = Math.ceil(ms / 1000); if (sec !== this.lastTick) { this.lastTick = sec; Sound.play('tick'); }
+        }
       });
     }
 
@@ -438,7 +442,6 @@
     startOnline(msg) {
       if (this.game) this.game.destroy();
       this.pendingSeat = msg.seat; this.game = null;
-      Sound.play('notify');
     }
 
     onNet(msg) {

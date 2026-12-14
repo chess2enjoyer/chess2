@@ -51,27 +51,75 @@
   };
 
   // ---------------- sound ----------------
+  // Small wooden "clack" sounds made on the fly with Web Audio (no sound files to download).
   const Sound = {
-    ctx: null,
+    ctx: null, noise: null,
+    muted: localStorage.getItem('c2mute') === '1',
+    setMuted(v) { this.muted = v; localStorage.setItem('c2mute', v ? '1' : '0'); },
+    init() {
+      if (!this.ctx) {
+        this.ctx = new (window.AudioContext || window.webkitAudioContext)();
+        const c = this.ctx, b = c.createBuffer(1, c.sampleRate * 0.25, c.sampleRate), d = b.getChannelData(0);
+        for (let i = 0; i < d.length; i++) d[i] = Math.random() * 2 - 1;
+        this.noise = b;
+      }
+      if (this.ctx.state === 'suspended') this.ctx.resume();
+      return this.ctx;
+    },
+    // one piece-on-board knock: a short filtered click plus a damped "wood" tone
+    knock(at, { pitch = 1, vol = 1, bright = 1 } = {}) {
+      const c = this.ctx, out = c.destination;
+      const src = c.createBufferSource(); src.buffer = this.noise;
+      const bp = c.createBiquadFilter(); bp.type = 'bandpass'; bp.frequency.value = 2400 * bright * pitch; bp.Q.value = 0.9;
+      const ng = c.createGain(); ng.gain.setValueAtTime(0.0001, at); ng.gain.exponentialRampToValueAtTime(0.55 * vol, at + 0.002); ng.gain.exponentialRampToValueAtTime(0.0001, at + 0.035);
+      src.connect(bp).connect(ng).connect(out); src.start(at, Math.random() * 0.15, 0.05);
+      [[420, 0.5, 0.07], [960, 0.22, 0.045]].forEach(([f, v, len]) => {
+        const o = c.createOscillator(), g = c.createGain(); o.type = 'sine';
+        o.frequency.setValueAtTime(f * pitch * 1.15, at); o.frequency.exponentialRampToValueAtTime(f * pitch, at + 0.02);
+        g.gain.setValueAtTime(0.0001, at); g.gain.exponentialRampToValueAtTime(v * vol, at + 0.003); g.gain.exponentialRampToValueAtTime(0.0001, at + len);
+        o.connect(g).connect(out); o.start(at); o.stop(at + len + 0.02);
+      });
+    },
+    // a soft bell-like note
+    tone(at, f, { vol = 0.12, len = 0.35, type = 'sine' } = {}) {
+      const c = this.ctx, o = c.createOscillator(), o2 = c.createOscillator(), g = c.createGain();
+      o.type = type; o.frequency.value = f; o2.type = 'sine'; o2.frequency.value = f * 2.01;
+      const g2 = c.createGain(); g2.gain.value = 0.25;
+      g.gain.setValueAtTime(0.0001, at); g.gain.exponentialRampToValueAtTime(vol, at + 0.01); g.gain.exponentialRampToValueAtTime(0.0001, at + len);
+      o.connect(g); o2.connect(g2).connect(g); g.connect(c.destination);
+      o.start(at); o2.start(at); o.stop(at + len + 0.05); o2.stop(at + len + 0.05);
+    },
     play(kind) {
+      if (this.muted) return;
       try {
-        if (!this.ctx) this.ctx = new (window.AudioContext || window.webkitAudioContext)();
-        const c = this.ctx, t = c.currentTime;
-        if (kind === 'end' || kind === 'notify') {
-          const o = c.createOscillator(), g = c.createGain();
-          o.frequency.setValueAtTime(kind === 'end' ? 520 : 880, t); if (kind === 'end') o.frequency.linearRampToValueAtTime(780, t + .25);
-          g.gain.setValueAtTime(.12, t); g.gain.exponentialRampToValueAtTime(.001, t + .4);
-          o.connect(g).connect(c.destination); o.start(t); o.stop(t + .4); return;
+        this.init();
+        const t = this.ctx.currentTime + 0.005;
+        switch (kind) {
+          case 'move': this.knock(t); break;                                              // your move
+          case 'opp': this.knock(t, { pitch: 0.82, bright: 0.85 }); break;                // opponent's move
+          case 'cap': this.knock(t, { pitch: 1.12, vol: 1.25, bright: 1.3 }); this.knock(t + 0.035, { pitch: 0.9, vol: 0.7 }); break;
+          case 'castle': this.knock(t); this.knock(t + 0.11, { pitch: 0.92 }); break;
+          case 'check': this.knock(t, { vol: 1.1 }); this.tone(t + 0.02, 1175, { vol: 0.07, len: 0.22, type: 'triangle' }); break;
+          case 'promote': this.knock(t); this.tone(t + 0.04, 784, { vol: 0.08, len: 0.2 }); this.tone(t + 0.13, 1175, { vol: 0.08, len: 0.3 }); break;
+          case 'premove': this.knock(t, { pitch: 1.5, vol: 0.4, bright: 1.4 }); break;
+          case 'bad': this.tone(t, 196, { vol: 0.09, len: 0.12, type: 'square' }); this.tone(t + 0.13, 165, { vol: 0.09, len: 0.16, type: 'square' }); break;
+          case 'start': this.tone(t, 659, { vol: 0.1, len: 0.25 }); this.tone(t + 0.12, 988, { vol: 0.1, len: 0.45 }); break;
+          case 'end': this.tone(t, 988, { vol: 0.1, len: 0.25 }); this.tone(t + 0.13, 784, { vol: 0.1, len: 0.25 }); this.tone(t + 0.26, 659, { vol: 0.11, len: 0.6 }); break;
+          case 'notify': this.tone(t, 880, { vol: 0.09, len: 0.3 }); break;
+          case 'tick': this.knock(t, { pitch: 1.9, vol: 0.35, bright: 1.6 }); break;            // low time
         }
-        const len = kind === 'cap' ? .09 : .05, buf = c.createBuffer(1, c.sampleRate * len, c.sampleRate), d = buf.getChannelData(0);
-        for (let i = 0; i < d.length; i++) d[i] = (Math.random() * 2 - 1) * Math.pow(1 - i / d.length, 3);
-        const src = c.createBufferSource(); src.buffer = buf;
-        const f = c.createBiquadFilter(); f.type = 'bandpass'; f.frequency.value = kind === 'cap' ? 1500 : kind === 'bad' ? 300 : 900; f.Q.value = 1.2;
-        const g = c.createGain(); g.gain.value = kind === 'cap' ? 1.4 : 1;
-        src.connect(f).connect(g).connect(c.destination); src.start(t);
       } catch (e) { /* audio unavailable */ }
+    },
+    // pick the sound for a move: check > promotion > castle > capture > normal
+    forMove(m, san, cap, mine) {
+      if (san && /[+#]$/.test(san)) return this.play('check');
+      if (m.promo) return this.play('promote');
+      if (m.castle) return this.play('castle');
+      this.play(cap ? 'cap' : mine ? 'move' : 'opp');
     }
   };
+  // browsers only allow audio after the first click/key, so warm it up then
+  ['pointerdown', 'keydown'].forEach(ev => window.addEventListener(ev, () => { try { Sound.init(); } catch (e) { /* no audio */ } }, { once: true, capture: true }));
 
   // ---------------- network ----------------
   const Net = {

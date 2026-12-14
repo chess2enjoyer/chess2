@@ -99,6 +99,8 @@
   const ni = U.$('#nameInput'); ni.value = U.name();
   ni.onchange = () => { const v = ni.value.trim().slice(0, 20) || U.name(); localStorage.setItem('c2name', v); ni.value = v; Net.send({ type: 'name', name: v }); };
 
+  const mb = U.$('#muteBtn'), mbDraw = () => { mb.textContent = Sound.muted ? '🔇' : '🔊'; mb.classList.toggle('off', Sound.muted); };
+  mbDraw(); mb.onclick = () => { Sound.setMuted(!Sound.muted); mbDraw(); Sound.play('move'); };
   Net.handler = msg => { if (current && current.onNet) current.onNet(msg); };
   Acc.load().then(() => { const n = U.$('#nameInput'); if (n && !Acc.me) n.value = U.name(); });
   Acc.listeners.push(() => { if (current && current.onAccount) current.onAccount(); });

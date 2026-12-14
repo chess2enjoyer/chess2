@@ -87,7 +87,7 @@
       if (nl && nl !== beforeLast && (!beforeLast || nl.at !== beforeLast.at || nl.t !== beforeLast.t)) {
         if (nl.o !== this.seat || !this.dragged) anim = { f: nl.f, t: nl.t };
         this.dragged = false;
-        if (nl.at > s.t - 300) Sound.play(nl.cap ? 'cap' : 'move');
+        if (nl.at > s.t - 300) Sound.play(nl.cap ? 'cap' : nl.o === this.seat ? 'move' : 'opp');
       }
       this.render(anim);
       this.side();
@@ -154,7 +154,7 @@
       const p = s.sq[f];
       if (!p || p.o !== this.seat || !C2.pieceMoves(s, f, []).some(m => m.t === t)) { this.sel = null; this.render(); return; }
       // piece still recharging (or the battle hasn't started): premove it, it goes the moment it's ready
-      if (s.phase !== 'play' || p.rd > this.nowT()) { this.pre.set(f, { f, t }); this.sel = null; this.dragged = !!dragged; Sound.play('move'); this.render(); return; }
+      if (s.phase !== 'play' || p.rd > this.nowT()) { this.pre.set(f, { f, t }); this.sel = null; this.dragged = !!dragged; Sound.play('premove'); this.render(); return; }
       this.pre.delete(f);
       this.dragged = !!dragged; this.sel = null;
       const nt = this.nowT(), c = this.rater.rate(s, this.seat, { f, t }, { material: true, filter: (x, m) => !(x.sq[m.f].rd > nt) });
